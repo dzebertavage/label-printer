@@ -13,18 +13,18 @@ import java.time.format.DateTimeFormatter
 /** Result of fitting a blend name into the name area. */
 data class NameFit(val sizePt: Float, val lines: List<String>) {
     fun describe(): String =
-        "Fits at ${"%.1f".format(sizePt)} pt on ${lines.size} line${if (lines.size == 1) "" else "s"}"
+        "${"%.1f".format(sizePt)} pt on ${lines.size} line${if (lines.size == 1) "" else "s"}"
 }
 
 /**
  * Draws the 4x6 coffee label: template artwork + blend name + sell-by date.
  *
- * Font: Liberation Sans Bold (version 2), which is built from Arimo and has Arial's
- * exact letter widths. It is bundled under the SIL Open Font License.
+ * Font: Arimo Bold, which has Arial's exact letter widths.
+ * It is bundled under the SIL Open Font License.
  */
 class LabelRenderer(assets: AssetManager) {
 
-    val typeface: Typeface = Typeface.createFromAsset(assets, "fonts/LiberationSans-Bold.ttf")
+    val typeface: Typeface = Typeface.createFromAsset(assets, "fonts/Arimo-Bold.ttf")
 
     companion object {
         const val NAME_MAX_PT = 80f
@@ -32,7 +32,7 @@ class LabelRenderer(assets: AssetManager) {
         const val NAME_STEP_PT = 0.5f
         const val NAME_MAX_LINES = 3
         const val LEADING = 1.2f            // Illustrator "Auto" leading = 120% of size
-        const val NAME_GAP = 0.08f * LabelSpec.DPI // breathing room above and below the name
+        const val NAME_GAP = 0.2f * LabelSpec.DPI // margin below the logo and above "Sell by:"
         const val DATE_PT = 34f
         const val SELL_BY_DAYS = 90L
         val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd/yy")
@@ -83,24 +83,33 @@ class LabelRenderer(assets: AssetManager) {
         return lines
     }
 
-    /** Largest size from 80 pt down to 30 pt at which the name fits, or null if it never fits. */
-    fun fitName(rawName: String, layout: TemplateLayout, labelWidth: Int): NameFit? {
+    /** Lays the name out at exactly [sizePt], or returns null if it doesn't fit at that size. */
+    fun fitAtSize(rawName: String, layout: TemplateLayout, labelWidth: Int, sizePt: Float): NameFit? {
         val name = normalizeName(rawName)
         if (name.isEmpty()) return null
+        if (sizePt < NAME_MIN_PT - 0.001f || sizePt > NAME_MAX_PT + 0.001f) return null
         val maxWidth = labelWidth - 2 * LabelSpec.SIDE_MARGIN
         val areaHeight = (layout.sellByTop - layout.logoBottom) - 2 * NAME_GAP
+        val dots = LabelSpec.pt(sizePt)
+        val lines = wrap(name, paint(dots), maxWidth) ?: return null
+        if (lines.size !in 1..NAME_MAX_LINES) return null
+        val blockHeight = capRatio * dots + (lines.size - 1) * LEADING * dots
+        return if (blockHeight <= areaHeight) NameFit(sizePt, lines) else null
+    }
+
+    /** Largest size from 80 pt down to 30 pt at which the name fits, or null if it never fits. */
+    fun autoFit(rawName: String, layout: TemplateLayout, labelWidth: Int): NameFit? {
         var size = NAME_MAX_PT
         while (size >= NAME_MIN_PT - 0.001f) {
-            val dots = LabelSpec.pt(size)
-            val lines = wrap(name, paint(dots), maxWidth)
-            if (lines != null && lines.size in 1..NAME_MAX_LINES) {
-                val blockHeight = capRatio * dots + (lines.size - 1) * LEADING * dots
-                if (blockHeight <= areaHeight) return NameFit(size, lines)
-            }
+            fitAtSize(rawName, layout, labelWidth, size)?.let { return it }
             size -= NAME_STEP_PT
         }
         return null
     }
+
+    /** Uses the admin's chosen size if there is one, otherwise the automatic size. */
+    fun fitName(rawName: String, layout: TemplateLayout, labelWidth: Int, sizePt: Float? = null): NameFit? =
+        if (sizePt != null) fitAtSize(rawName, layout, labelWidth, sizePt) else autoFit(rawName, layout, labelWidth)
 
     fun sellByDate(roastDate: LocalDate): LocalDate = roastDate.plusDays(SELL_BY_DAYS)
 
@@ -113,6 +122,7 @@ class LabelRenderer(assets: AssetManager) {
         layout: TemplateLayout,
         name: String?,
         sellBy: LocalDate?,
+        nameSizePt: Float? = null,
     ): MonoBitmap {
         val w = template.width
         val bmp = Bitmap.createBitmap(w, template.height, Bitmap.Config.ARGB_8888)
@@ -121,7 +131,7 @@ class LabelRenderer(assets: AssetManager) {
         canvas.drawBitmap(template.toBitmap(), 0f, 0f, null)
 
         if (name != null) {
-            val fit = fitName(name, layout, w)
+            val fit = fitName(name, layout, w, nameSizePt)
             if (fit != null) {
                 val dots = LabelSpec.pt(fit.sizePt)
                 val p = paint(dots)

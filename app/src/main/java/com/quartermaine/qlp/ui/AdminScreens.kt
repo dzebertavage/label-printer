@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -45,6 +47,11 @@ import androidx.compose.ui.unit.sp
 import com.quartermaine.qlp.QlpApplication
 import com.quartermaine.qlp.data.Blend
 import com.quartermaine.qlp.data.Csv
+import com.quartermaine.qlp.data.CsvEntry
+import com.quartermaine.qlp.label.LabelRenderer
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.mutableFloatStateOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -79,7 +86,7 @@ fun AdminLoginScreen(app: QlpApplication, onSuccess: () -> Unit) {
 
 // ------------------------------------------------------------------ Admin home
 
-private class ImportPreview(val ok: List<String>, val rejected: List<String>)
+private class ImportPreview(val ok: List<CsvEntry>, val rejected: List<CsvEntry>)
 
 @Composable
 fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter: () -> Unit) {
@@ -97,7 +104,7 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
     val tooLong = remember(blends, template) {
         val t = template
         if (t == null) emptySet()
-        else blends.filter { app.renderer.fitName(it.name, t.layout, t.image.width) == null }.map { it.id }.toSet()
+        else blends.filter { app.renderer.fitName(it.name, t.layout, t.image.width, it.sizePt) == null }.map { it.id }.toSet()
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -108,9 +115,9 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
             if (text == null) {
                 notice = "Couldn't read that file."
             } else {
-                val names = Csv.parseNames(text)
+                val entries = Csv.parseEntries(text)
                 val t = app.templates.template.value
-                val (ok, bad) = names.partition { t == null || app.renderer.fitName(it, t.layout, t.image.width) != null }
+                val (ok, bad) = entries.partition { t == null || app.renderer.fitName(it.name, t.layout, t.image.width, it.sizePt) != null }
                 pendingImport = ImportPreview(ok, bad)
             }
         }
@@ -119,7 +126,7 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
         if (uri != null) {
             notice = try {
                 context.contentResolver.openOutputStream(uri)?.use {
-                    it.write(Csv.export(app.blends.blends.value.map { b -> b.name }).toByteArray(Charsets.UTF_8))
+                    it.write(Csv.export(app.blends.blends.value).toByteArray(Charsets.UTF_8))
                 }
                 "Exported ${app.blends.blends.value.size} coffee names."
             } catch (e: Exception) { "Export failed: ${e.message}" }
@@ -156,6 +163,7 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(b.display, fontSize = 20.sp)
+                    Text(b.sizePt?.let { "Font: ${formatPt(it)} pt (fixed)" } ?: "Font: automatic", fontSize = 14.sp, color = Color.Gray)
                     if (b.id in tooLong) Text("Doesn't fit the label – edit it", color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                 }
                 TextButton(onClick = { app.blends.move(b.id, -1) }) { Text("▲", fontSize = 20.sp) }
@@ -218,7 +226,7 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
                 Column {
                     if (p.rejected.isNotEmpty()) {
                         Text("${p.rejected.size} won't fit on the label and will be skipped:")
-                        p.rejected.take(10).forEach { Text("• " + it.replace('\n', ' ')) }
+                        p.rejected.take(10).forEach { Text("• " + it.name.replace('\n', ' ') + (it.sizePt?.let { s -> " (${formatPt(s)} pt)" } ?: "")) }
                         if (p.rejected.size > 10) Text("…and ${p.rejected.size - 10} more")
                     } else Text("All names fit on the label.")
                 }
@@ -280,22 +288,39 @@ private fun Section(title: String) {
 
 // ------------------------------------------------------------------ Add / edit a name
 
+fun formatPt(v: Float): String = if (v % 1f == 0f) v.toInt().toString() else String.format(java.util.Locale.US, "%.1f", v)
+
+private fun snapToHalf(v: Float): Float =
+    (Math.round(v * 2f) / 2f).coerceIn(LabelRenderer.NAME_MIN_PT, LabelRenderer.NAME_MAX_PT)
+
 @Composable
 fun EditBlendScreen(app: QlpApplication, id: String?, onDone: () -> Unit) {
     val existing = remember(id) { id?.let { i -> app.blends.blends.value.firstOrNull { it.id == i } } }
     var text by remember { mutableStateOf(existing?.name ?: "") }
+    var manual by remember { mutableStateOf(existing?.sizePt != null) }
+    var size by remember { mutableFloatStateOf(existing?.sizePt ?: 60f) }
     val template by app.templates.template.collectAsState()
     val t = template
     val normalized = app.renderer.normalizeName(text)
-    val fit = remember(normalized, t) { t?.let { app.renderer.fitName(normalized, it.layout, it.image.width) } }
-    val preview by produceState<ImageBitmap?>(null, normalized, t) {
+    val auto = remember(normalized, t) { t?.let { app.renderer.autoFit(normalized, it.layout, it.image.width) } }
+    val chosenSize: Float? = if (manual) size else null
+    val fit = remember(normalized, t, chosenSize) {
+        t?.let { app.renderer.fitName(normalized, it.layout, it.image.width, chosenSize) }
+    }
+    val preview by produceState<ImageBitmap?>(null, normalized, t, chosenSize) {
         value = withContext(Dispatchers.Default) {
-            t?.let { app.renderer.render(it.image, it.layout, normalized.ifEmpty { null }, null).toBitmap().asImageBitmap() }
+            t?.let {
+                app.renderer.render(it.image, it.layout, normalized.ifEmpty { null }, null, chosenSize)
+                    .toBitmap().asImageBitmap()
+            }
         }
     }
 
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
             ScreenTitle(if (id == null) "Add a coffee" else "Edit coffee")
             OutlinedTextField(
                 value = text,
@@ -305,11 +330,46 @@ fun EditBlendScreen(app: QlpApplication, id: String?, onDone: () -> Unit) {
                 textStyle = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            // ---- font size
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Font size", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Set manually", fontSize = 16.sp)
+                Switch(
+                    checked = manual,
+                    onCheckedChange = { on ->
+                        if (on) size = snapToHalf(auto?.sizePt ?: 60f)
+                        manual = on
+                    },
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            if (!manual) {
+                Text(
+                    if (auto != null) "Automatic: ${formatPt(auto.sizePt)} pt (largest that fits)" else "Automatic",
+                    fontSize = 18.sp,
+                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = { size = snapToHalf(size - 0.5f) }, modifier = Modifier.height(56.dp)) { Text("−", fontSize = 26.sp) }
+                    Text("${formatPt(size)} pt", fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                    OutlinedButton(onClick = { size = snapToHalf(size + 0.5f) }, modifier = Modifier.height(56.dp)) { Text("+", fontSize = 26.sp) }
+                }
+                Slider(
+                    value = size,
+                    onValueChange = { size = snapToHalf(it) },
+                    valueRange = LabelRenderer.NAME_MIN_PT..LabelRenderer.NAME_MAX_PT,
+                    steps = ((LabelRenderer.NAME_MAX_PT - LabelRenderer.NAME_MIN_PT) / 0.5f).toInt() - 1,
+                )
+                if (auto != null) Text("Largest that fits: ${formatPt(auto.sizePt)} pt", fontSize = 16.sp, color = Color.Gray)
+            }
+
             Text(
                 when {
                     normalized.isEmpty() -> "Type the name as it should appear on the label."
-                    fit == null -> "Too long: it doesn't fit at 30 pt in 3 lines. Shorten it or change where the lines break."
-                    else -> fit.describe()
+                    auto == null -> "Too long: it doesn't fit at 30 pt in 3 lines. Shorten it or change where the lines break."
+                    fit == null -> "Doesn't fit at ${formatPt(size)} pt (more than 3 lines, or too tall). Make it ${formatPt(auto.sizePt)} pt or smaller."
+                    else -> "Fits: " + fit.describe()
                 },
                 color = if (normalized.isNotEmpty() && fit == null) MaterialTheme.colorScheme.error else Color.Unspecified,
                 fontSize = 18.sp,
@@ -318,7 +378,7 @@ fun EditBlendScreen(app: QlpApplication, id: String?, onDone: () -> Unit) {
                 OutlinedButton(onClick = onDone, modifier = Modifier.height(64.dp)) { Text("Cancel", fontSize = 20.sp) }
                 Button(
                     onClick = {
-                        if (id == null) app.blends.add(normalized) else app.blends.update(id, normalized)
+                        if (id == null) app.blends.add(normalized, chosenSize) else app.blends.update(id, normalized, chosenSize)
                         onDone()
                     },
                     enabled = fit != null,

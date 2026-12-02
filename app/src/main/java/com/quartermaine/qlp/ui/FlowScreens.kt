@@ -166,12 +166,12 @@ fun PreviewScreen(app: QlpApplication, flow: FlowState, printerState: PrinterMan
     val blend = flow.blend
     val roast = flow.roastDate
     val fits = remember(t, blend) {
-        t != null && blend != null && app.renderer.fitName(blend.name, t.layout, t.image.width) != null
+        t != null && blend != null && app.renderer.fitName(blend.name, t.layout, t.image.width, blend.sizePt) != null
     }
     val preview by produceState<ImageBitmap?>(null, t, blend, roast) {
         value = withContext(Dispatchers.Default) {
             if (t == null) null
-            else app.renderer.render(t.image, t.layout, blend?.name, roast?.let { app.renderer.sellByDate(it) })
+            else app.renderer.render(t.image, t.layout, blend?.name, roast?.let { app.renderer.sellByDate(it) }, blend?.sizePt)
                 .toBitmap().asImageBitmap()
         }
     }
@@ -236,7 +236,7 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
             phase = Phase.Failed; message = "Missing label information."; return@LaunchedEffect
         }
         val job = withContext(Dispatchers.Default) {
-            val img = app.renderer.render(t.image, t.layout, blend.name, app.renderer.sellByDate(roast))
+            val img = app.renderer.render(t.image, t.layout, blend.name, app.renderer.sellByDate(roast), blend.sizePt)
             Sbpl.labelJob(img, flow.quantity)
         }
         if (phase != Phase.Preparing) { phase = Phase.Stopped; return@LaunchedEffect }
