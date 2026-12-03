@@ -214,6 +214,14 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
             }
         }
 
+        item { Section("About this app") }
+        item {
+            val version = remember {
+                try { context.packageManager.getPackageInfo(context.packageName, 0).versionName } catch (e: Exception) { "?" }
+            }
+            Text("Version $version · Label font: ${LabelRenderer.FONT_NAME}", fontSize = 18.sp)
+        }
+
         item { Section("Security") }
         item { OutlinedButton(onClick = { changingPin = true }) { Text("Change admin PIN", fontSize = 18.sp) } }
     }

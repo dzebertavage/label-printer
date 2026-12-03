@@ -24,9 +24,11 @@ data class NameFit(val sizePt: Float, val lines: List<String>) {
  */
 class LabelRenderer(assets: AssetManager) {
 
-    val typeface: Typeface = Typeface.createFromAsset(assets, "fonts/Arimo-Bold.ttf")
+    val typeface: Typeface = Typeface.createFromAsset(assets, FONT_ASSET)
 
     companion object {
+        const val FONT_ASSET = "fonts/Arimo-Bold.ttf"
+        const val FONT_NAME = "Arimo Bold"
         const val NAME_MAX_PT = 80f
         const val NAME_MIN_PT = 30f
         const val NAME_STEP_PT = 0.5f
