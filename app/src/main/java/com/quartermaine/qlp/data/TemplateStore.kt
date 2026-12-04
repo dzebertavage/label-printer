@@ -1,5 +1,6 @@
 package com.quartermaine.qlp.data
 
+import com.quartermaine.qlp.i18n.tr
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -41,16 +42,20 @@ class TemplateStore(private val context: Context) {
     /** Returns null on success, or a message explaining why the image was rejected. */
     fun importFrom(uri: Uri): String? {
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: return "Couldn't open that file."
+            ?: return tr("Couldn't open that file.", "No se pudo abrir ese archivo.")
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            ?: return "That file isn't an image the app can read. Use BMP or PNG."
+            ?: return tr("That file isn't an image the app can read. Use BMP or PNG.", "Ese archivo no es una imagen que la aplicación pueda leer. Use BMP o PNG.")
         if (bmp.width != LabelSpec.WIDTH_4X6 || bmp.height != LabelSpec.HEIGHT_4X6) {
-            return "The image is ${bmp.width} × ${bmp.height} pixels. A 4×6 label at 203 ppi must be " +
-                "exactly ${LabelSpec.WIDTH_4X6} × ${LabelSpec.HEIGHT_4X6}. Export the whole artboard."
+            return tr(
+                "The image is ${bmp.width} × ${bmp.height} pixels. A 4×6 label at 203 ppi must be " +
+                    "exactly ${LabelSpec.WIDTH_4X6} × ${LabelSpec.HEIGHT_4X6}. Export the whole artboard.",
+                "La imagen mide ${bmp.width} × ${bmp.height} píxeles. Una etiqueta de 4×6 a 203 ppi debe medir " +
+                    "exactamente ${LabelSpec.WIDTH_4X6} × ${LabelSpec.HEIGHT_4X6}. Exporte la mesa de trabajo completa.",
+            )
         }
         val mono = MonoBitmap.from(bmp)
         val layout = TemplateLayout.measure(mono)
-            ?: return "Couldn't find the logo and the \"Sell by:\" line in that image."
+            ?: return tr("Couldn't find the logo and the \"Sell by:\" line in that image.", "No se encontró el logo ni la línea \"Sell by:\" en esa imagen.")
         customFile.outputStream().use { out -> out.write(bytes) }
         _template.value = LabelTemplate(mono, layout, true)
         return null

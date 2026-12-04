@@ -1,5 +1,6 @@
 package com.quartermaine.qlp.printer
 
+import com.quartermaine.qlp.i18n.tr
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -168,7 +169,7 @@ class PrinterManager(private val context: Context, private val settings: AppSett
 
         val sock = openSocket(device)
         if (sock == null) {
-            _state.value = State(link = Link.DISCONNECTED, deviceName = device.name, detail = "Can't reach printer")
+            _state.value = State(link = Link.DISCONNECTED, deviceName = device.name, detail = tr("Can't reach printer", "No se encuentra la impresora"))
             return
         }
         ioLock.withLock {
@@ -215,7 +216,7 @@ class PrinterManager(private val context: Context, private val settings: AppSett
     private suspend fun connectionLost() {
         ioLock.withLock { closeSocket() }
         val name = _state.value.deviceName
-        _state.value = State(link = Link.DISCONNECTED, deviceName = name, detail = "Connection lost")
+        _state.value = State(link = Link.DISCONNECTED, deviceName = name, detail = tr("Connection lost", "Se perdió la conexión"))
         wakeUp()
     }
 
@@ -259,7 +260,7 @@ class PrinterManager(private val context: Context, private val settings: AppSett
         if (reply == null) {
             missedStatus++
             if (missedStatus >= 2) {
-                _state.value = current.copy(mode = Mode.UNKNOWN, detail = "No status reply", statusCode = null, remaining = null)
+                _state.value = current.copy(mode = Mode.UNKNOWN, detail = tr("No status reply", "Sin respuesta de estado"), statusCode = null, remaining = null)
             }
             return
         }
@@ -273,18 +274,18 @@ class PrinterManager(private val context: Context, private val settings: AppSett
      * Status characters: digits = offline, upper-case letters = online, lower-case = error.
      */
     private fun parseStatus(f: ByteArray, current: State): State {
-        if (f.size < 3) return current.copy(mode = Mode.UNKNOWN, detail = "Unrecognized status")
+        if (f.size < 3) return current.copy(mode = Mode.UNKNOWN, detail = tr("Unrecognized status", "Estado no reconocido"))
         val code = (f[2].toInt() and 0xFF).toChar()
         val remaining = if (f.size >= 9) String(f, 3, 6, Charsets.US_ASCII).trim().toIntOrNull() else null
         val (mode, detail) = when (code) {
-            in '0'..'9' -> Mode.OFFLINE to "Offline"
-            in 'A'..'D' -> Mode.ONLINE to "Online · Ready"
-            in 'G'..'J' -> Mode.ONLINE to "Online · Printing"
-            in 'M'..'P' -> Mode.ONLINE to "Online · Waiting"
-            in 'S'..'V' -> Mode.ONLINE to "Online · Receiving"
-            in 'A'..'Z' -> Mode.ONLINE to "Online"
-            in 'a'..'z' -> Mode.ERROR to "Printer error (code $code) – check printer screen"
-            else -> Mode.UNKNOWN to "Unrecognized status ($code)"
+            in '0'..'9' -> Mode.OFFLINE to tr("Offline", "Fuera de línea")
+            in 'A'..'D' -> Mode.ONLINE to tr("Online · Ready", "En línea · Lista")
+            in 'G'..'J' -> Mode.ONLINE to tr("Online · Printing", "En línea · Imprimiendo")
+            in 'M'..'P' -> Mode.ONLINE to tr("Online · Waiting", "En línea · En espera")
+            in 'S'..'V' -> Mode.ONLINE to tr("Online · Receiving", "En línea · Recibiendo datos")
+            in 'A'..'Z' -> Mode.ONLINE to tr("Online", "En línea")
+            in 'a'..'z' -> Mode.ERROR to tr("Printer error (code $code) – check printer screen", "Error de impresora (código $code): revise la pantalla de la impresora")
+            else -> Mode.UNKNOWN to tr("Unrecognized status ($code)", "Estado no reconocido ($code)")
         }
         return current.copy(
             mode = mode, detail = detail, statusCode = code, remaining = remaining,
@@ -295,7 +296,7 @@ class PrinterManager(private val context: Context, private val settings: AppSett
     // ---------------------------------------------------------------- printing
 
     suspend fun send(job: ByteArray): SendResult = withContext(Dispatchers.IO) {
-        if (output == null) return@withContext SendResult.Failed("Printer not connected")
+        if (output == null) return@withContext SendResult.Failed(tr("Printer not connected", "La impresora no está conectada"))
         sending = true
         cancelSend = false
         _progress.value = 0f
@@ -304,7 +305,7 @@ class PrinterManager(private val context: Context, private val settings: AppSett
         var sent = 0
         try {
             ioLock.withLock {
-                val out = output ?: throw IOException("Printer not connected")
+                val out = output ?: throw IOException(tr("Printer not connected", "La impresora no está conectada"))
                 while (sent < job.size && !cancelSend) {
                     val n = minOf(CHUNK, job.size - sent)
                     out.write(job, sent, n)
@@ -314,7 +315,7 @@ class PrinterManager(private val context: Context, private val settings: AppSett
                 out.flush()
             }
         } catch (e: IOException) {
-            failed = e.message ?: "Transfer failed"
+            failed = e.message ?: tr("Transfer failed", "Falló la transferencia")
         } finally {
             sending = false
         }

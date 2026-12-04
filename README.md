@@ -16,6 +16,10 @@ Coffee → 5 lb → Whole Bean → pick the coffee → pick the roast date → p
 The red **STOP PRINT** button stops the transfer and sends the printer's cancel command.
 The box in the top-right shows the printer link and its online/offline/error state; tap it to reconnect.
 
+## Language
+The **English / Español** switch at the top of every screen changes the app's prompts, buttons and messages.
+Coffee names and everything printed on the labels stay in English.
+
 ## Admin (PIN protected — "Admin" on the start screen)
 - Add / edit / delete / reorder coffee names, with a live label preview. Names that don't fit
   (30 pt minimum, 3 lines maximum) can't be saved. Press Enter in a name to force a line break.

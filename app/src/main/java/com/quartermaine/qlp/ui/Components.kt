@@ -1,5 +1,6 @@
 package com.quartermaine.qlp.ui
 
+import com.quartermaine.qlp.i18n.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quartermaine.qlp.printer.PrinterManager
+import com.quartermaine.qlp.i18n.I18n
+import com.quartermaine.qlp.i18n.Lang
+import androidx.compose.material3.Switch
 
 val CoffeeBrown = Color(0xFF5D3A1A)
 val StatusGreen = Color(0xFF2E7D32)
@@ -89,6 +93,7 @@ fun TopBar(
     onBack: () -> Unit,
     state: PrinterManager.State,
     onStatusTap: () -> Unit,
+    onLanguageChange: (Lang) -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -96,16 +101,33 @@ fun TopBar(
     ) {
         if (canGoBack) {
             OutlinedButton(onClick = onBack, modifier = Modifier.height(56.dp)) {
-                Text("‹  Back", fontSize = 20.sp)
+                Text(tr("‹  Back", "‹  Atrás"), fontSize = 20.sp)
             }
         }
         Text(
             title,
             style = MaterialTheme.typography.titleLarge,
             maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
         )
+        LanguageSwitch(onLanguageChange)
         PrinterStatusChip(state, onStatusTap)
+    }
+}
+
+/** English / Español switch. Changes only on-screen text, never what is printed. */
+@Composable
+fun LanguageSwitch(onChange: (Lang) -> Unit) {
+    val spanish = I18n.lang == Lang.ES
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(end = 12.dp),
+    ) {
+        Text("English", fontSize = 15.sp, fontWeight = if (spanish) FontWeight.Normal else FontWeight.Bold)
+        Switch(checked = spanish, onCheckedChange = { onChange(if (it) Lang.ES else Lang.EN) })
+        Text("Español", fontSize = 15.sp, fontWeight = if (spanish) FontWeight.Bold else FontWeight.Normal)
     }
 }
 
@@ -126,18 +148,18 @@ fun PrinterStatusChip(state: PrinterManager.State, onClick: () -> Unit) {
 }
 
 fun describeStatus(s: PrinterManager.State): Triple<String, String, Color> {
-    val name = s.deviceName ?: "Printer"
+    val name = s.deviceName ?: tr("Printer", "Impresora")
     return when (s.link) {
-        PrinterManager.Link.NO_PERMISSION -> Triple("Bluetooth not allowed", "Tap to allow", StatusRed)
-        PrinterManager.Link.BLUETOOTH_OFF -> Triple("Bluetooth is off", "Turn on Bluetooth", StatusRed)
-        PrinterManager.Link.NO_PRINTER -> Triple("No printer chosen", "Pair it, then pick in Admin", StatusRed)
-        PrinterManager.Link.CONNECTING -> Triple("Connecting…", name, StatusAmber)
-        PrinterManager.Link.DISCONNECTED -> Triple("Not connected", s.detail.ifEmpty { "Tap to retry" }, StatusRed)
+        PrinterManager.Link.NO_PERMISSION -> Triple(tr("Bluetooth not allowed", "Bluetooth no permitido"), tr("Tap to allow", "Toque para permitir"), StatusRed)
+        PrinterManager.Link.BLUETOOTH_OFF -> Triple(tr("Bluetooth is off", "Bluetooth apagado"), tr("Turn on Bluetooth", "Encienda el Bluetooth"), StatusRed)
+        PrinterManager.Link.NO_PRINTER -> Triple(tr("No printer chosen", "Sin impresora elegida"), tr("Pair it, then pick in Admin", "Vincúlela y elíjala en Administración"), StatusRed)
+        PrinterManager.Link.CONNECTING -> Triple(tr("Connecting…", "Conectando…"), name, StatusAmber)
+        PrinterManager.Link.DISCONNECTED -> Triple(tr("Not connected", "Sin conexión"), s.detail.ifEmpty { tr("Tap to retry", "Toque para reintentar") }, StatusRed)
         PrinterManager.Link.CONNECTED -> when (s.mode) {
-            PrinterManager.Mode.ONLINE -> Triple("Connected", s.detail, StatusGreen)
-            PrinterManager.Mode.OFFLINE -> Triple("Connected", "Offline", StatusAmber)
-            PrinterManager.Mode.ERROR -> Triple("Connected", "Printer error", StatusRed)
-            PrinterManager.Mode.UNKNOWN -> Triple("Connected", s.detail.ifEmpty { "Checking status…" }, StatusAmber)
+            PrinterManager.Mode.ONLINE -> Triple(tr("Connected", "Conectada"), s.detail, StatusGreen)
+            PrinterManager.Mode.OFFLINE -> Triple(tr("Connected", "Conectada"), tr("Offline", "Fuera de línea"), StatusAmber)
+            PrinterManager.Mode.ERROR -> Triple(tr("Connected", "Conectada"), tr("Printer error", "Error de impresora"), StatusRed)
+            PrinterManager.Mode.UNKNOWN -> Triple(tr("Connected", "Conectada"), s.detail.ifEmpty { tr("Checking status…", "Revisando estado…") }, StatusAmber)
         }
     }
 }
@@ -153,7 +175,7 @@ fun QuantityRow(quantity: Int, onChange: (Int) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("How many labels?", fontSize = 24.sp)
+        Text(tr("How many labels?", "¿Cuántas etiquetas?"), fontSize = 24.sp)
         OutlinedButton(
             onClick = { onChange((quantity - 1).coerceAtLeast(1)) },
             modifier = Modifier.height(64.dp).width(80.dp),

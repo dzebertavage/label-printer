@@ -1,5 +1,6 @@
 package com.quartermaine.qlp.ui
 
+import com.quartermaine.qlp.i18n.tr
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -65,22 +66,22 @@ fun AdminLoginScreen(app: QlpApplication, onSuccess: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        ScreenTitle(if (creating) "Create an admin PIN" else "Enter admin PIN")
-        if (creating) Text("This PIN protects the coffee list and settings. Use at least 4 digits.", fontSize = 18.sp)
+        ScreenTitle(if (creating) tr("Create an admin PIN", "Cree un PIN de administración") else tr("Enter admin PIN", "Ingrese el PIN de administración"))
+        if (creating) Text(tr("This PIN protects the coffee list and settings. Use at least 4 digits.", "Este PIN protege la lista de cafés y la configuración. Use al menos 4 dígitos."), fontSize = 18.sp)
         PinField(pin, "PIN") { pin = it; error = null }
-        if (creating) PinField(pin2, "Repeat PIN") { pin2 = it; error = null }
+        if (creating) PinField(pin2, tr("Repeat PIN", "Repita el PIN")) { pin2 = it; error = null }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 18.sp) }
         Button(onClick = {
             if (creating) {
                 when {
-                    pin.length < 4 -> error = "Use at least 4 digits."
-                    pin != pin2 -> error = "The PINs don't match."
+                    pin.length < 4 -> error = tr("Use at least 4 digits.", "Use al menos 4 dígitos.")
+                    pin != pin2 -> error = tr("The PINs don't match.", "Los PIN no coinciden.")
                     else -> { app.settings.setPin(pin); onSuccess() }
                 }
             } else {
-                if (app.settings.checkPin(pin)) onSuccess() else { error = "Wrong PIN."; pin = "" }
+                if (app.settings.checkPin(pin)) onSuccess() else { error = tr("Wrong PIN.", "PIN incorrecto."); pin = "" }
             }
-        }, modifier = Modifier.height(64.dp)) { Text("OK", fontSize = 22.sp) }
+        }, modifier = Modifier.height(64.dp)) { Text(tr("OK", "Aceptar"), fontSize = 22.sp) }
     }
 }
 
@@ -113,7 +114,7 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
                 context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
             } catch (e: Exception) { null }
             if (text == null) {
-                notice = "Couldn't read that file."
+                notice = tr("Couldn't read that file.", "No se pudo leer ese archivo.")
             } else {
                 val entries = Csv.parseEntries(text)
                 val t = app.templates.template.value
@@ -128,8 +129,8 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
                 context.contentResolver.openOutputStream(uri)?.use {
                     it.write(Csv.export(app.blends.blends.value).toByteArray(Charsets.UTF_8))
                 }
-                "Exported ${app.blends.blends.value.size} coffee names."
-            } catch (e: Exception) { "Export failed: ${e.message}" }
+                tr("Exported ${app.blends.blends.value.size} coffee names.", "Se exportaron ${app.blends.blends.value.size} nombres de café.")
+            } catch (e: Exception) { tr("Export failed: ${e.message}", "Error al exportar: ${e.message}") }
         }
     }
     val templateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -140,20 +141,20 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
         notice?.let { msg ->
             item {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(8.dp), onClick = { notice = null }) {
-                    Text("$msg  (tap to dismiss)", modifier = Modifier.padding(12.dp), fontSize = 18.sp)
+                    Text("$msg  " + tr("(tap to dismiss)", "(toque para cerrar)"), modifier = Modifier.padding(12.dp), fontSize = 18.sp)
                 }
             }
         }
 
-        item { Section("Coffee names (${blends.size})") }
+        item { Section(tr("Coffee names (${blends.size})", "Nombres de café (${blends.size})")) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { onEdit(null) }) { Text("Add coffee", fontSize = 18.sp) }
-                OutlinedButton(onClick = { app.blends.sortAlphabetically() }) { Text("Sort A–Z", fontSize = 18.sp) }
+                Button(onClick = { onEdit(null) }) { Text(tr("Add coffee", "Agregar café"), fontSize = 18.sp) }
+                OutlinedButton(onClick = { app.blends.sortAlphabetically() }) { Text(tr("Sort A–Z", "Ordenar A–Z"), fontSize = 18.sp) }
                 OutlinedButton(onClick = { importLauncher.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "*/*")) }) {
-                    Text("Import CSV…", fontSize = 18.sp)
+                    Text(tr("Import CSV…", "Importar CSV…"), fontSize = 18.sp)
                 }
-                OutlinedButton(onClick = { exportLauncher.launch("coffee-names.csv") }) { Text("Export CSV…", fontSize = 18.sp) }
+                OutlinedButton(onClick = { exportLauncher.launch("coffee-names.csv") }) { Text(tr("Export CSV…", "Exportar CSV…"), fontSize = 18.sp) }
             }
         }
         items(blends, key = { it.id }) { b ->
@@ -163,98 +164,100 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(b.display, fontSize = 20.sp)
-                    Text(b.sizePt?.let { "Font: ${formatPt(it)} pt (fixed)" } ?: "Font: automatic", fontSize = 14.sp, color = Color.Gray)
-                    if (b.id in tooLong) Text("Doesn't fit the label – edit it", color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+                    Text(b.sizePt?.let { tr("Font: ${formatPt(it)} pt (fixed)", "Letra: ${formatPt(it)} pt (fija)") } ?: tr("Font: automatic", "Letra: automática"), fontSize = 14.sp, color = Color.Gray)
+                    if (b.id in tooLong) Text(tr("Doesn't fit the label – edit it", "No cabe en la etiqueta: edítelo"), color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                 }
                 TextButton(onClick = { app.blends.move(b.id, -1) }) { Text("▲", fontSize = 20.sp) }
                 TextButton(onClick = { app.blends.move(b.id, 1) }) { Text("▼", fontSize = 20.sp) }
-                TextButton(onClick = { onEdit(b.id) }) { Text("Edit", fontSize = 18.sp) }
-                TextButton(onClick = { confirmDelete = b }) { Text("Delete", fontSize = 18.sp, color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { onEdit(b.id) }) { Text(tr("Edit", "Editar"), fontSize = 18.sp) }
+                TextButton(onClick = { confirmDelete = b }) { Text(tr("Delete", "Eliminar"), fontSize = 18.sp, color = MaterialTheme.colorScheme.error) }
             }
         }
 
-        item { Section("Label background (4×6, 5 lb whole bean)") }
+        item { Section(tr("Label background (4×6, 5 lb whole bean)", "Fondo de etiqueta (4×6, 5 lb grano entero)")) }
         item {
             val t = template
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     when {
-                        t == null -> "No usable background loaded."
-                        t.isCustom -> "Using your imported background."
-                        else -> "Using the built-in background."
+                        t == null -> tr("No usable background loaded.", "No hay un fondo utilizable cargado.")
+                        t.isCustom -> tr("Using your imported background.", "Usando su fondo importado.")
+                        else -> tr("Using the built-in background.", "Usando el fondo incluido.")
                     },
                     fontSize = 18.sp,
                 )
                 if (t != null) Text(
-                    "Measured: logo ends at ${t.layout.logoBottom}, \"Sell by:\" top ${t.layout.sellByTop}, " +
+                    tr("Measured: logo ends at ${t.layout.logoBottom}, \"Sell by:\" top ${t.layout.sellByTop}, " +
                         "baseline ${t.layout.sellByBaseline}, colon edge ${t.layout.colonRight} (dots)",
+                        "Medido: el logo termina en ${t.layout.logoBottom}, \"Sell by:\" empieza en ${t.layout.sellByTop}, " +
+                        "línea base ${t.layout.sellByBaseline}, borde de los dos puntos ${t.layout.colonRight} (puntos)"),
                     fontSize = 14.sp, color = Color.Gray,
                 )
-                Text("Export from Illustrator at 203 ppi, whole artboard (812 × 1218 px), with the name and date areas empty.", fontSize = 14.sp)
+                Text(tr("Export from Illustrator at 203 ppi, whole artboard (812 × 1218 px), with the name and date areas empty.", "Exporte desde Illustrator a 203 ppi, mesa de trabajo completa (812 × 1218 px), con las áreas de nombre y fecha vacías."), fontSize = 14.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = { templateLauncher.launch(arrayOf("image/*")) }) { Text("Replace from file…", fontSize = 18.sp) }
-                    if (t?.isCustom == true) OutlinedButton(onClick = { app.templates.resetToBuiltIn(); notice = "Back to the built-in background." }) {
-                        Text("Use built-in", fontSize = 18.sp)
+                    OutlinedButton(onClick = { templateLauncher.launch(arrayOf("image/*")) }) { Text(tr("Replace from file…", "Reemplazar desde archivo…"), fontSize = 18.sp) }
+                    if (t?.isCustom == true) OutlinedButton(onClick = { app.templates.resetToBuiltIn(); notice = tr("Back to the built-in background.", "Se volvió al fondo incluido.") }) {
+                        Text(tr("Use built-in", "Usar el incluido"), fontSize = 18.sp)
                     }
                 }
             }
         }
 
-        item { Section("Printer") }
+        item { Section(tr("Printer", "Impresora")) }
         item {
             val (l1, l2, _) = describeStatus(pstate)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${pstate.deviceName ?: "No printer"} – $l1, $l2", fontSize = 18.sp)
-                if (pstate.statusCode != null) Text("Last status code: '${pstate.statusCode}'", fontSize = 14.sp, color = Color.Gray)
-                lastSend?.let { Text("Last transfer: $it", fontSize = 14.sp, color = Color.Gray) }
+                Text("${pstate.deviceName ?: tr("No printer", "Sin impresora")} – $l1, $l2", fontSize = 18.sp)
+                if (pstate.statusCode != null) Text(tr("Last status code: '${pstate.statusCode}'", "Último código de estado: '${pstate.statusCode}'"), fontSize = 14.sp, color = Color.Gray)
+                lastSend?.let { Text(tr("Last transfer: $it", "Última transferencia: $it"), fontSize = 14.sp, color = Color.Gray) }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = onChoosePrinter) { Text("Choose printer…", fontSize = 18.sp) }
-                    OutlinedButton(onClick = { app.printer.reconnect() }) { Text("Reconnect", fontSize = 18.sp) }
+                    OutlinedButton(onClick = onChoosePrinter) { Text(tr("Choose printer…", "Elegir impresora…"), fontSize = 18.sp) }
+                    OutlinedButton(onClick = { app.printer.reconnect() }) { Text(tr("Reconnect", "Reconectar"), fontSize = 18.sp) }
                 }
             }
         }
 
-        item { Section("About this app") }
+        item { Section(tr("About this app", "Acerca de la aplicación")) }
         item {
             val version = remember {
                 try { context.packageManager.getPackageInfo(context.packageName, 0).versionName } catch (e: Exception) { "?" }
             }
-            Text("Version $version · Label font: ${LabelRenderer.FONT_NAME}", fontSize = 18.sp)
+            Text(tr("Version $version · Label font: ${LabelRenderer.FONT_NAME}", "Versión $version · Letra de etiqueta: ${LabelRenderer.FONT_NAME}"), fontSize = 18.sp)
         }
 
-        item { Section("Security") }
-        item { OutlinedButton(onClick = { changingPin = true }) { Text("Change admin PIN", fontSize = 18.sp) } }
+        item { Section(tr("Security", "Seguridad")) }
+        item { OutlinedButton(onClick = { changingPin = true }) { Text(tr("Change admin PIN", "Cambiar PIN de administración"), fontSize = 18.sp) } }
     }
 
     pendingImport?.let { p ->
         AlertDialog(
             onDismissRequest = { pendingImport = null },
-            title = { Text("Import ${p.ok.size} coffee names?") },
+            title = { Text(tr("Import ${p.ok.size} coffee names?", "¿Importar ${p.ok.size} nombres de café?")) },
             text = {
                 Column {
                     if (p.rejected.isNotEmpty()) {
-                        Text("${p.rejected.size} won't fit on the label and will be skipped:")
+                        Text(tr("${p.rejected.size} won't fit on the label and will be skipped:", "${p.rejected.size} no caben en la etiqueta y se omitirán:"))
                         p.rejected.take(10).forEach { Text("• " + it.name.replace('\n', ' ') + (it.sizePt?.let { s -> " (${formatPt(s)} pt)" } ?: "")) }
-                        if (p.rejected.size > 10) Text("…and ${p.rejected.size - 10} more")
-                    } else Text("All names fit on the label.")
+                        if (p.rejected.size > 10) Text(tr("…and ${p.rejected.size - 10} more", "…y ${p.rejected.size - 10} más"))
+                    } else Text(tr("All names fit on the label.", "Todos los nombres caben en la etiqueta."))
                 }
             },
             confirmButton = {
                 Row {
-                    TextButton(onClick = { app.blends.appendAll(p.ok); notice = "Added ${p.ok.size} names."; pendingImport = null }) { Text("Add to list") }
-                    TextButton(onClick = { app.blends.replaceAll(p.ok); notice = "Replaced the list with ${p.ok.size} names."; pendingImport = null }) { Text("Replace list") }
+                    TextButton(onClick = { app.blends.appendAll(p.ok); notice = tr("Added ${p.ok.size} names.", "Se agregaron ${p.ok.size} nombres."); pendingImport = null }) { Text(tr("Add to list", "Agregar a la lista")) }
+                    TextButton(onClick = { app.blends.replaceAll(p.ok); notice = tr("Replaced the list with ${p.ok.size} names.", "Se reemplazó la lista con ${p.ok.size} nombres."); pendingImport = null }) { Text(tr("Replace list", "Reemplazar lista")) }
                 }
             },
-            dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pendingImport = null }) { Text(tr("Cancel", "Cancelar")) } },
         )
     }
 
     confirmDelete?.let { b ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("Delete \"${b.display}\"?") },
-            confirmButton = { TextButton(onClick = { app.blends.delete(b.id); confirmDelete = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+            title = { Text(tr("Delete \"${b.display}\"?", "¿Eliminar \"${b.display}\"?")) },
+            confirmButton = { TextButton(onClick = { app.blends.delete(b.id); confirmDelete = null }) { Text(tr("Delete", "Eliminar")) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(tr("Cancel", "Cancelar")) } },
         )
     }
 
@@ -264,24 +267,24 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
         var err by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { changingPin = false },
-            title = { Text("New admin PIN") },
+            title = { Text(tr("New admin PIN", "Nuevo PIN de administración")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PinField(p1, "New PIN") { p1 = it }
-                    PinField(p2, "Repeat PIN") { p2 = it }
+                    PinField(p1, tr("New PIN", "PIN nuevo")) { p1 = it }
+                    PinField(p2, tr("Repeat PIN", "Repita el PIN")) { p2 = it }
                     err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     when {
-                        p1.length < 4 -> err = "Use at least 4 digits."
-                        p1 != p2 -> err = "The PINs don't match."
-                        else -> { app.settings.setPin(p1); changingPin = false; notice = "PIN changed." }
+                        p1.length < 4 -> err = tr("Use at least 4 digits.", "Use al menos 4 dígitos.")
+                        p1 != p2 -> err = tr("The PINs don't match.", "Los PIN no coinciden.")
+                        else -> { app.settings.setPin(p1); changingPin = false; notice = tr("PIN changed.", "PIN cambiado.") }
                     }
-                }) { Text("Save") }
+                }) { Text(tr("Save", "Guardar")) }
             },
-            dismissButton = { TextButton(onClick = { changingPin = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { changingPin = false }) { Text(tr("Cancel", "Cancelar")) } },
         )
     }
 }
@@ -329,11 +332,11 @@ fun EditBlendScreen(app: QlpApplication, id: String?, onDone: () -> Unit) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            ScreenTitle(if (id == null) "Add a coffee" else "Edit coffee")
+            ScreenTitle(if (id == null) tr("Add a coffee", "Agregar un café") else tr("Edit coffee", "Editar café"))
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                label = { Text("Name (Enter = line break)") },
+                label = { Text(tr("Name (Enter = line break)", "Nombre (Enter = salto de línea)")) },
                 minLines = 3,
                 textStyle = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.fillMaxWidth(),
@@ -341,8 +344,8 @@ fun EditBlendScreen(app: QlpApplication, id: String?, onDone: () -> Unit) {
 
             // ---- font size
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Font size", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text("Set manually", fontSize = 16.sp)
+                Text(tr("Font size", "Tamaño de letra"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(tr("Set manually", "Ajustar manualmente"), fontSize = 16.sp)
                 Switch(
                     checked = manual,
                     onCheckedChange = { on ->
@@ -354,7 +357,7 @@ fun EditBlendScreen(app: QlpApplication, id: String?, onDone: () -> Unit) {
             }
             if (!manual) {
                 Text(
-                    if (auto != null) "Automatic: ${formatPt(auto.sizePt)} pt (largest that fits)" else "Automatic",
+                    if (auto != null) tr("Automatic: ${formatPt(auto.sizePt)} pt (largest that fits)", "Automático: ${formatPt(auto.sizePt)} pt (el más grande que cabe)") else tr("Automatic", "Automático"),
                     fontSize = 18.sp,
                 )
             } else {
@@ -369,21 +372,21 @@ fun EditBlendScreen(app: QlpApplication, id: String?, onDone: () -> Unit) {
                     valueRange = LabelRenderer.NAME_MIN_PT..LabelRenderer.NAME_MAX_PT,
                     steps = ((LabelRenderer.NAME_MAX_PT - LabelRenderer.NAME_MIN_PT) / 0.5f).toInt() - 1,
                 )
-                if (auto != null) Text("Largest that fits: ${formatPt(auto.sizePt)} pt", fontSize = 16.sp, color = Color.Gray)
+                if (auto != null) Text(tr("Largest that fits: ${formatPt(auto.sizePt)} pt", "Más grande que cabe: ${formatPt(auto.sizePt)} pt"), fontSize = 16.sp, color = Color.Gray)
             }
 
             Text(
                 when {
-                    normalized.isEmpty() -> "Type the name as it should appear on the label."
-                    auto == null -> "Too long: it doesn't fit at 30 pt in 3 lines. Shorten it or change where the lines break."
-                    fit == null -> "Doesn't fit at ${formatPt(size)} pt (more than 3 lines, or too tall). Make it ${formatPt(auto.sizePt)} pt or smaller."
-                    else -> "Fits: " + fit.describe()
+                    normalized.isEmpty() -> tr("Type the name as it should appear on the label.", "Escriba el nombre como debe aparecer en la etiqueta.")
+                    auto == null -> tr("Too long: it doesn't fit at 30 pt in 3 lines. Shorten it or change where the lines break.", "Demasiado largo: no cabe a 30 pt en 3 líneas. Acórtelo o cambie dónde se cortan las líneas.")
+                    fit == null -> tr("Doesn't fit at ${formatPt(size)} pt (more than 3 lines, or too tall). Make it ${formatPt(auto.sizePt)} pt or smaller.", "No cabe a ${formatPt(size)} pt (más de 3 líneas o demasiado alto). Use ${formatPt(auto.sizePt)} pt o menos.")
+                    else -> tr("Fits: ${formatPt(fit.sizePt)} pt on ${fit.lines.size} line(s)", "Cabe: ${formatPt(fit.sizePt)} pt en ${fit.lines.size} línea(s)")
                 },
                 color = if (normalized.isNotEmpty() && fit == null) MaterialTheme.colorScheme.error else Color.Unspecified,
                 fontSize = 18.sp,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onDone, modifier = Modifier.height(64.dp)) { Text("Cancel", fontSize = 20.sp) }
+                OutlinedButton(onClick = onDone, modifier = Modifier.height(64.dp)) { Text(tr("Cancel", "Cancelar"), fontSize = 20.sp) }
                 Button(
                     onClick = {
                         if (id == null) app.blends.add(normalized, chosenSize) else app.blends.update(id, normalized, chosenSize)
@@ -391,14 +394,14 @@ fun EditBlendScreen(app: QlpApplication, id: String?, onDone: () -> Unit) {
                     },
                     enabled = fit != null,
                     modifier = Modifier.height(64.dp),
-                ) { Text("Save", fontSize = 20.sp) }
+                ) { Text(tr("Save", "Guardar"), fontSize = 20.sp) }
             }
         }
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
             preview?.let {
                 Image(
                     bitmap = it,
-                    contentDescription = "Preview",
+                    contentDescription = tr("Preview", "Vista previa"),
                     modifier = Modifier.fillMaxWidth().aspectRatio(it.width.toFloat() / it.height).border(1.dp, Color.Gray),
                 )
             }
@@ -413,9 +416,9 @@ fun PrinterPickScreen(app: QlpApplication, onDone: () -> Unit) {
     val devices = remember { app.printer.pairedDevices() }
     val current = app.settings.printerAddress
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenTitle("Choose the label printer")
+        ScreenTitle(tr("Choose the label printer", "Elija la impresora de etiquetas"))
         if (devices.isEmpty()) {
-            Text("No paired Bluetooth devices. Pair the printer in the tablet's Bluetooth settings first.", fontSize = 20.sp)
+            Text(tr("No paired Bluetooth devices. Pair the printer in the tablet's Bluetooth settings first.", "No hay dispositivos Bluetooth vinculados. Primero vincule la impresora en la configuración de Bluetooth de la tableta."), fontSize = 20.sp)
         }
         devices.forEach { (name, address) ->
             Surface(

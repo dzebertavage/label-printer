@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
         ) {
             permissionLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
         }
+        com.quartermaine.qlp.i18n.I18n.lang = app.settings.language
         app.printer.start()
 
         setContent {

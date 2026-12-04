@@ -1,6 +1,14 @@
 package com.quartermaine.qlp.ui
 
+import com.quartermaine.qlp.i18n.tr
+import android.content.res.Configuration
 import android.os.SystemClock
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import com.quartermaine.qlp.i18n.I18n
+import com.quartermaine.qlp.i18n.Lang
+import java.util.Locale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -76,7 +84,7 @@ fun ChoiceScreen(prompt: String, choices: List<Choice>, onAdmin: (() -> Unit)? =
         Spacer(Modifier.weight(1f))
         if (onAdmin != null) {
             TextButton(onClick = onAdmin, modifier = Modifier.align(Alignment.End)) {
-                Text("Admin", fontSize = 18.sp)
+                Text(tr("Admin", "Administración"), fontSize = 18.sp)
             }
         }
     }
@@ -90,16 +98,16 @@ fun BlendPickScreen(app: QlpApplication, flow: FlowState, onOk: () -> Unit) {
     val filtered = blends.filter { it.display.contains(query.trim(), ignoreCase = true) }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenTitle("Which coffee?")
+        ScreenTitle(tr("Which coffee?", "¿Qué café?"))
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            label = { Text("Search") },
+            label = { Text(tr("Search", "Buscar")) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         if (blends.isEmpty()) {
-            Text("No coffees in the list yet. Add them in Admin.", fontSize = 20.sp)
+            Text(tr("No coffees in the list yet. Add them in Admin.", "Todavía no hay cafés en la lista. Agréguelos en Administración."), fontSize = 20.sp)
         }
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -119,7 +127,7 @@ fun BlendPickScreen(app: QlpApplication, flow: FlowState, onOk: () -> Unit) {
             }
         }
         val chosen = blends.firstOrNull { it.id == selectedId }
-        BigButton("OK", enabled = chosen != null, height = 80) {
+        BigButton(tr("OK", "Aceptar"), enabled = chosen != null, height = 80) {
             if (chosen != null) {
                 flow.blend = chosen
                 onOk()
@@ -143,14 +151,22 @@ fun RoastDateScreen(app: QlpApplication, flow: FlowState, onOk: () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ScreenTitle("When were the beans roasted?")
-        DatePicker(state = pickerState, showModeToggle = false, modifier = Modifier.fillMaxWidth())
+        ScreenTitle(tr("When were the beans roasted?", "¿Cuándo se tostaron los granos?"))
+        // Show the calendar's month and day names in the chosen on-screen language.
+        val baseConfig = LocalConfiguration.current
+        val baseContext = LocalContext.current
+        val locale = if (I18n.lang == Lang.ES) Locale.forLanguageTag("es-US") else Locale.US
+        val config = remember(baseConfig, locale) { Configuration(baseConfig).apply { setLocale(locale) } }
+        val localizedContext = remember(baseContext, config) { baseContext.createConfigurationContext(config) }
+        CompositionLocalProvider(LocalConfiguration provides config, LocalContext provides localizedContext) {
+            DatePicker(state = pickerState, showModeToggle = false, modifier = Modifier.fillMaxWidth())
+        }
         Text(
-            if (selected != null) "Sell-by date: " + app.renderer.sellByDate(selected).format(LabelRenderer.DATE_FORMAT)
-            else "Tap a date",
+            if (selected != null) tr("Sell-by date: ", "Fecha límite de venta: ") + app.renderer.sellByDate(selected).format(LabelRenderer.DATE_FORMAT)
+            else tr("Tap a date", "Toque una fecha"),
             fontSize = 22.sp,
         )
-        BigButton("OK", enabled = selected != null, height = 80) {
+        BigButton(tr("OK", "Aceptar"), enabled = selected != null, height = 80) {
             if (selected != null) {
                 flow.roastDate = selected
                 onOk()
@@ -182,24 +198,24 @@ fun PreviewScreen(app: QlpApplication, flow: FlowState, printerState: PrinterMan
             if (img != null) {
                 Image(
                     bitmap = img,
-                    contentDescription = "Label preview",
+                    contentDescription = tr("Label preview", "Vista previa de la etiqueta"),
                     modifier = Modifier.fillMaxHeight().aspectRatio(img.width.toFloat() / img.height)
                         .border(1.dp, Color.Gray),
                 )
             } else CircularProgressIndicator()
         }
         if (!fits) {
-            Text("This name doesn't fit the current label background. Edit it in Admin.",
+            Text(tr("This name doesn't fit the current label background. Edit it in Admin.", "Este nombre no cabe en el fondo de etiqueta actual. Edítelo en Administración."),
                 color = MaterialTheme.colorScheme.error, fontSize = 18.sp)
         }
         QuantityRow(flow.quantity) { flow.quantity = it }
         val connected = printerState.link == PrinterManager.Link.CONNECTED
         if (!connected) {
-            Text("Printer not connected. Tap the status box at the top to retry.",
+            Text(tr("Printer not connected. Tap the status box at the top to retry.", "La impresora no está conectada. Toque el recuadro de estado de arriba para reintentar."),
                 color = MaterialTheme.colorScheme.error, fontSize = 18.sp)
         }
         BigButton(
-            text = "Print ${flow.quantity} label" + if (flow.quantity == 1) "" else "s",
+            text = tr("Print ${flow.quantity} label", "Imprimir ${flow.quantity} etiqueta") + if (flow.quantity == 1) "" else "s",
             enabled = connected && fits && preview != null,
             height = 90,
             onClick = onPrint,
@@ -233,7 +249,7 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
         val blend = flow.blend
         val roast = flow.roastDate
         if (t == null || blend == null || roast == null) {
-            phase = Phase.Failed; message = "Missing label information."; return@LaunchedEffect
+            phase = Phase.Failed; message = tr("Missing label information.", "Falta información de la etiqueta."); return@LaunchedEffect
         }
         val job = withContext(Dispatchers.Default) {
             val img = app.renderer.render(t.image, t.layout, blend.name, app.renderer.sellByDate(roast), blend.sizePt)
@@ -255,7 +271,7 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
                     val code = s.statusCode
                     when {
                         s.link != PrinterManager.Link.CONNECTED -> {
-                            phase = Phase.Failed; message = "Lost connection to the printer."
+                            phase = Phase.Failed; message = tr("Lost connection to the printer.", "Se perdió la conexión con la impresora.")
                         }
                         code == null && age > 6000 -> phase = Phase.SentNoStatus
                         code != null && s.statusTime > start -> {
@@ -276,14 +292,14 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val headline = when (phase) {
-            Phase.Preparing -> "Preparing label…"
-            Phase.Sending -> "Sending to printer…"
-            Phase.Printing -> "Printing…"
-            Phase.Stopping -> "Stopping…"
-            Phase.Done -> "Done"
-            Phase.SentNoStatus -> "Sent to printer"
-            Phase.Stopped -> "Stopped"
-            Phase.Failed -> "Couldn't print"
+            Phase.Preparing -> tr("Preparing label…", "Preparando etiqueta…")
+            Phase.Sending -> tr("Sending to printer…", "Enviando a la impresora…")
+            Phase.Printing -> tr("Printing…", "Imprimiendo…")
+            Phase.Stopping -> tr("Stopping…", "Deteniendo…")
+            Phase.Done -> tr("Done", "Listo")
+            Phase.SentNoStatus -> tr("Sent to printer", "Enviado a la impresora")
+            Phase.Stopped -> tr("Stopped", "Detenido")
+            Phase.Failed -> tr("Couldn't print", "No se pudo imprimir")
         }
         Text(headline, fontSize = 40.sp, fontWeight = FontWeight.Bold)
 
@@ -292,17 +308,17 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
             Phase.Printing -> {
                 val remaining = pstate.remaining
                 Text(
-                    if (remaining != null && remaining > 0) "Labels left: $remaining" else "${flow.quantity} label(s) queued",
+                    if (remaining != null && remaining > 0) tr("Labels left: $remaining", "Etiquetas restantes: $remaining") else tr("${flow.quantity} label(s) queued", "${flow.quantity} etiqueta(s) en cola"),
                     fontSize = 26.sp,
                 )
                 if (pstate.mode == PrinterManager.Mode.ERROR || pstate.mode == PrinterManager.Mode.OFFLINE) {
                     Text(pstate.detail, color = MaterialTheme.colorScheme.error, fontSize = 22.sp)
                 }
             }
-            Phase.Done -> Text("${flow.quantity} label(s) printed.", fontSize = 24.sp)
-            Phase.SentNoStatus -> Text("The printer didn't report its progress. Check that the labels came out.", fontSize = 22.sp, textAlign = TextAlign.Center)
+            Phase.Done -> Text(tr("${flow.quantity} label(s) printed.", "${flow.quantity} etiqueta(s) impresa(s)."), fontSize = 24.sp)
+            Phase.SentNoStatus -> Text(tr("The printer didn't report its progress. Check that the labels came out.", "La impresora no informó su progreso. Verifique que las etiquetas hayan salido."), fontSize = 22.sp, textAlign = TextAlign.Center)
             Phase.Stopped -> Text(
-                "Printing was cancelled. If the printer seems stuck, turn it off and on again.",
+                tr("Printing was cancelled. If the printer seems stuck, turn it off and on again.", "Se canceló la impresión. Si la impresora parece trabada, apáguela y vuelva a encenderla."),
                 fontSize = 22.sp, textAlign = TextAlign.Center,
             )
             Phase.Failed -> Text(message, fontSize = 22.sp, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
@@ -322,7 +338,7 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier.fillMaxWidth().height(160.dp),
             ) {
-                Text("STOP PRINT", fontSize = 44.sp, fontWeight = FontWeight.Bold)
+                Text(tr("STOP PRINT", "DETENER IMPRESIÓN"), fontSize = 40.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
             }
         }
         if (phase == Phase.Stopping) CircularProgressIndicator()
@@ -331,11 +347,11 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (phase == Phase.Failed || phase == Phase.Stopped) {
                     OutlinedButton(onClick = onBackToPreview, modifier = Modifier.height(80.dp)) {
-                        Text("Back to preview", fontSize = 24.sp)
+                        Text(tr("Back to preview", "Volver a la vista previa"), fontSize = 24.sp)
                     }
                 }
                 Button(onClick = onFinished, modifier = Modifier.height(80.dp)) {
-                    Text("Back to start", fontSize = 24.sp)
+                    Text(tr("Back to start", "Volver al inicio"), fontSize = 24.sp)
                 }
             }
         }

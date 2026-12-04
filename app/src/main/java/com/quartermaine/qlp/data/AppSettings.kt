@@ -1,6 +1,7 @@
 package com.quartermaine.qlp.data
 
 import android.content.Context
+import com.quartermaine.qlp.i18n.Lang
 import java.security.MessageDigest
 
 /** Small persistent settings: chosen printer and the admin PIN (stored as a hash). */
@@ -10,6 +11,10 @@ class AppSettings(context: Context) {
     var printerAddress: String?
         get() = prefs.getString("printer_address", null)
         set(value) { prefs.edit().putString("printer_address", value).apply() }
+
+    var language: Lang
+        get() = if (prefs.getString("language", "en") == "es") Lang.ES else Lang.EN
+        set(value) { prefs.edit().putString("language", if (value == Lang.ES) "es" else "en").apply() }
 
     val hasPin: Boolean get() = prefs.getString("pin_hash", null) != null
 

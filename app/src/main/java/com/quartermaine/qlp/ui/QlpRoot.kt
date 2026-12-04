@@ -1,5 +1,6 @@
 package com.quartermaine.qlp.ui
 
+import com.quartermaine.qlp.i18n.tr
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -50,17 +51,17 @@ class FlowState {
 }
 
 private fun titleFor(s: Screen): String = when (s) {
-    Screen.Home -> "Quartermaine Label Printer"
-    Screen.Size -> "Coffee"
-    Screen.Grind -> "Coffee · 5 lb"
-    Screen.Blends -> "Coffee · 5 lb · Whole Bean"
-    Screen.RoastDate -> "Roast date"
-    Screen.Preview -> "Preview"
-    Screen.Printing -> "Printing"
-    Screen.AdminLogin -> "Admin"
-    Screen.Admin -> "Admin"
-    is Screen.EditBlend -> "Admin · Coffee name"
-    Screen.Printers -> "Admin · Choose printer"
+    Screen.Home -> tr("Quartermaine Label Printer", "Impresora de etiquetas Quartermaine")
+    Screen.Size -> tr("Coffee", "Café")
+    Screen.Grind -> tr("Coffee · 5 lb", "Café · 5 lb")
+    Screen.Blends -> tr("Coffee · 5 lb · Whole Bean", "Café · 5 lb · Grano entero")
+    Screen.RoastDate -> tr("Roast date", "Fecha de tueste")
+    Screen.Preview -> tr("Preview", "Vista previa")
+    Screen.Printing -> tr("Printing", "Imprimiendo")
+    Screen.AdminLogin -> tr("Admin", "Administración")
+    Screen.Admin -> tr("Admin", "Administración")
+    is Screen.EditBlend -> tr("Admin · Coffee name", "Administración · Nombre del café")
+    Screen.Printers -> tr("Admin · Choose printer", "Administración · Elegir impresora")
 }
 
 @Composable
@@ -95,21 +96,25 @@ fun QlpRoot(app: QlpApplication, onRequestPermission: () -> Unit) {
                 if (printerState.link == PrinterManager.Link.NO_PERMISSION) onRequestPermission()
                 else app.printer.reconnect()
             },
+            onLanguageChange = { l ->
+                com.quartermaine.qlp.i18n.I18n.lang = l
+                app.settings.language = l
+            },
         )
         HorizontalDivider()
         Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp)) {
             when (val s = current) {
                 Screen.Home -> ChoiceScreen(
-                    prompt = "What are you labeling?",
+                    prompt = tr("What are you labeling?", "¿Qué va a etiquetar?"),
                     choices = listOf(
-                        Choice("Coffee") { push(Screen.Size) },
-                        Choice("Tea", enabled = false),
-                        Choice("Misc", enabled = false),
+                        Choice(tr("Coffee", "Café")) { push(Screen.Size) },
+                        Choice(tr("Tea", "Té"), enabled = false),
+                        Choice(tr("Misc", "Varios"), enabled = false),
                     ),
                     onAdmin = { push(Screen.AdminLogin) },
                 )
                 Screen.Size -> ChoiceScreen(
-                    prompt = "Which bag size?",
+                    prompt = tr("Which bag size?", "¿Qué tamaño de bolsa?"),
                     choices = listOf(
                         Choice("5 lb") { push(Screen.Grind) },
                         Choice("1 lb", enabled = false),
@@ -117,10 +122,10 @@ fun QlpRoot(app: QlpApplication, onRequestPermission: () -> Unit) {
                     ),
                 )
                 Screen.Grind -> ChoiceScreen(
-                    prompt = "Whole bean or ground?",
+                    prompt = tr("Whole bean or ground?", "¿Grano entero o molido?"),
                     choices = listOf(
-                        Choice("Whole Bean") { push(Screen.Blends) },
-                        Choice("Ground", enabled = false),
+                        Choice(tr("Whole Bean", "Grano entero")) { push(Screen.Blends) },
+                        Choice(tr("Ground", "Molido"), enabled = false),
                     ),
                 )
                 Screen.Blends -> BlendPickScreen(app, flow) { push(Screen.RoastDate) }
