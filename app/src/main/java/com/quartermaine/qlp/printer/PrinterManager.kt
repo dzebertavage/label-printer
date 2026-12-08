@@ -278,7 +278,7 @@ class PrinterManager(private val context: Context, private val settings: AppSett
 
     /**
      * Asks the printer for the length of the last label that passed its sensor
-     * (SBPL DC2+PN). Returns the number it reports, or null if there was no usable reply.
+     * (SBPL DC2+PN). Returns the label pitch in 203-dpi dots (label + gap), or null if there was no usable reply.
      * The printer measures every label it feeds, so this reflects what is loaded now
      * once at least one label has been fed or printed since loading.
      */
@@ -299,7 +299,13 @@ class PrinterManager(private val context: Context, private val settings: AppSett
             }
             val text = String(reply, Charsets.US_ASCII).filter { it.code in 0x20..0x7E }
             _lastPitchReply.value = text
-            Regex("\\d+").findAll(text).map { it.value }.maxByOrNull { it.length }?.toIntOrNull()
+            // Reply looks like "10,203,001254": a header, the resolution (dpi), then the label
+            // pitch in dots (label plus the gap after it). Fall back to the longest number.
+            val fields = text.split(',').map { it.trim() }
+            val dpi = fields.getOrNull(fields.size - 2)?.toIntOrNull()
+            val pitch = fields.lastOrNull()?.toIntOrNull()
+                ?: Regex("\\d+").findAll(text).map { it.value }.maxByOrNull { it.length }?.toIntOrNull()
+            if (dpi != null && dpi in 150..700 && pitch != null) pitch * 203 / dpi else pitch
         }
     }
 

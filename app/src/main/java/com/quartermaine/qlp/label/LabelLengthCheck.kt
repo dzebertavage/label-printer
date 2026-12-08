@@ -3,12 +3,11 @@ package com.quartermaine.qlp.label
 import kotlin.math.abs
 
 /**
- * Compares the label length the printer measured (SBPL DC2+PN) with the length the
- * label being printed needs.
+ * Compares the label pitch the printer measured (SBPL DC2+PN) with the label being printed.
  *
- * The reply is read as dots (203 per inch). In case the printer reports in tenths of a
- * millimetre or millimetres instead, those readings are accepted too: the label sizes in
- * use (1.5", 2", 3", 6") are far enough apart that the readings can't be confused.
+ * The CL4NX reports the pitch in dots (203 per inch), measured from the start of one label
+ * to the start of the next, so it includes the gap between labels. A 4×6 roll reads about
+ * 1254 dots = 6.18": the 6" label plus a ~0.18" gap.
  */
 object LabelLengthCheck {
 
@@ -20,22 +19,19 @@ object LabelLengthCheck {
         data class Mismatch(val reading: Int, val guessInches: Float?) : Result
     }
 
-    private val UNITS_PER_INCH = listOf(203f, 254f, 25.4f) // dots, 0.1 mm, mm
     private val COMMON_LENGTHS = listOf(1.5f, 2f, 3f, 4f, 6f)
-    private const val TOLERANCE = 0.08f
+    private const val MAX_GAP = 0.4f      // inches of gap allowed on top of the label length
+    private const val SHORT_SLACK = 0.15f // measuring slack below the label length
 
-    fun check(reading: Int?, expectedInches: Float): Result {
-        if (reading == null || reading <= 0) return Result.Unknown
-        if (UNITS_PER_INCH.any { abs(reading / it - expectedInches) / expectedInches <= TOLERANCE }) {
-            return Result.Matches
-        }
-        var best: Float? = null
-        var bestErr = 0.05f
-        for (u in UNITS_PER_INCH) for (k in COMMON_LENGTHS) {
-            val err = abs(reading / u - k) / k
-            if (err < bestErr) { bestErr = err; best = k }
-        }
-        return Result.Mismatch(reading, best)
+    private fun fits(pitchInches: Float, labelInches: Float) =
+        pitchInches >= labelInches - SHORT_SLACK && pitchInches <= labelInches + MAX_GAP
+
+    fun check(pitchDots: Int?, expectedInches: Float): Result {
+        if (pitchDots == null || pitchDots <= 0) return Result.Unknown
+        val inches = pitchDots / LabelSpec.DPI.toFloat()
+        if (fits(inches, expectedInches)) return Result.Matches
+        val guess = COMMON_LENGTHS.filter { fits(inches, it) }.minByOrNull { abs(inches - it) }
+        return Result.Mismatch(pitchDots, guess)
     }
 
     fun formatInches(v: Float): String = if (v % 1f == 0f) v.toInt().toString() else v.toString()
