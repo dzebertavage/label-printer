@@ -68,8 +68,14 @@ class PrinterManager(private val context: Context, private val settings: AppSett
     private val _lastSend = MutableStateFlow<String?>(null)
     val lastSend: StateFlow<String?> = _lastSend.asStateFlow()
 
+    /** Raw text of the last label-length reply, for the Admin diagnostics. */
+    private val _lastPitchReply = MutableStateFlow<String?>(null)
+    val lastPitchReply: StateFlow<String?> = _lastPitchReply.asStateFlow()
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ioLock = Mutex()
+    /** Keeps request/reply pairs (status, label length) from overlapping. */
+    private val queryLock = Mutex()
     private val frames = Channel<ByteArray>(Channel.UNLIMITED)
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
@@ -247,7 +253,9 @@ class PrinterManager(private val context: Context, private val settings: AppSett
 
     // ---------------------------------------------------------------- status
 
-    private suspend fun pollStatus() {
+    private suspend fun pollStatus() = queryLock.withLock { pollStatusLocked() }
+
+    private suspend fun pollStatusLocked() {
         while (frames.tryReceive().isSuccess) { /* drop old replies */ }
         val ok = ioLock.withLock {
             val out = output ?: return@withLock false
@@ -266,6 +274,33 @@ class PrinterManager(private val context: Context, private val settings: AppSett
         }
         missedStatus = 0
         _state.value = parseStatus(reply, current)
+    }
+
+    /**
+     * Asks the printer for the length of the last label that passed its sensor
+     * (SBPL DC2+PN). Returns the number it reports, or null if there was no usable reply.
+     * The printer measures every label it feeds, so this reflects what is loaded now
+     * once at least one label has been fed or printed since loading.
+     */
+    suspend fun requestLabelLength(): Int? = withContext(Dispatchers.IO) {
+        if (output == null || sending) return@withContext null
+        queryLock.withLock {
+            while (frames.tryReceive().isSuccess) { /* drop old replies */ }
+            val ok = ioLock.withLock {
+                val out = output ?: return@withLock false
+                try { out.write(byteArrayOf(0x12, 'P'.code.toByte(), 'N'.code.toByte())); out.flush(); true }
+                catch (e: IOException) { false }
+            }
+            if (!ok) return@withLock null
+            val reply = withTimeoutOrNull(2000) { frames.receive() }
+            if (reply == null) {
+                _lastPitchReply.value = tr("no reply", "sin respuesta")
+                return@withLock null
+            }
+            val text = String(reply, Charsets.US_ASCII).filter { it.code in 0x20..0x7E }
+            _lastPitchReply.value = text
+            Regex("\\d+").findAll(text).map { it.value }.maxByOrNull { it.length }?.toIntOrNull()
+        }
     }
 
     /**

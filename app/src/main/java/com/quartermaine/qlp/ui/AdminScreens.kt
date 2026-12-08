@@ -50,6 +50,9 @@ import com.quartermaine.qlp.data.Blend
 import com.quartermaine.qlp.data.Csv
 import com.quartermaine.qlp.data.CsvEntry
 import com.quartermaine.qlp.label.LabelRenderer
+import com.quartermaine.qlp.label.LabelLengthCheck
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.mutableFloatStateOf
@@ -214,6 +217,22 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
                     OutlinedButton(onClick = onChoosePrinter) { Text(tr("Choose printer…", "Elegir impresora…"), fontSize = 18.sp) }
                     OutlinedButton(onClick = { app.printer.reconnect() }) { Text(tr("Reconnect", "Reconectar"), fontSize = 18.sp) }
                 }
+                val scope = rememberCoroutineScope()
+                val pitchReply by app.printer.lastPitchReply.collectAsState()
+                var pitchResult by remember { mutableStateOf<String?>(null) }
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val v = app.printer.requestLabelLength()
+                        pitchResult = when (val r = LabelLengthCheck.check(v, 6f)) {
+                            LabelLengthCheck.Result.Unknown -> tr("No usable reading.", "Sin lectura utilizable.")
+                            LabelLengthCheck.Result.Matches -> tr("Matches 4×6 (6\" long).", "Coincide con 4×6 (6\" de largo).")
+                            is LabelLengthCheck.Result.Mismatch -> tr("Not 6\" long", "No mide 6\" de largo") +
+                                (r.guessInches?.let { " (≈ ${LabelLengthCheck.formatInches(it)}\")" } ?: "") + "."
+                        }
+                    }
+                }) { Text(tr("Check loaded label length", "Revisar largo de etiqueta cargada"), fontSize = 18.sp) }
+                pitchResult?.let { Text(it, fontSize = 16.sp) }
+                pitchReply?.let { Text(tr("Printer reply: ", "Respuesta de la impresora: ") + it, fontSize = 14.sp, color = Color.Gray) }
             }
         }
 

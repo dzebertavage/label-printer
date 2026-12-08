@@ -61,7 +61,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quartermaine.qlp.QlpApplication
+import com.quartermaine.qlp.label.LabelLengthCheck
 import com.quartermaine.qlp.label.LabelRenderer
+import androidx.compose.material3.AlertDialog
 import com.quartermaine.qlp.printer.PrinterManager
 import com.quartermaine.qlp.printer.Sbpl
 import kotlinx.coroutines.Dispatchers
@@ -214,14 +216,58 @@ fun PreviewScreen(app: QlpApplication, flow: FlowState, printerState: PrinterMan
             Text(tr("Printer not connected. Tap the status box at the top to retry.", "La impresora no está conectada. Toque el recuadro de estado de arriba para reintentar."),
                 color = MaterialTheme.colorScheme.error, fontSize = 18.sp)
         }
+        val scope = rememberCoroutineScope()
+        var checking by remember { mutableStateOf(false) }
+        var mismatch by remember { mutableStateOf<LabelLengthCheck.Result.Mismatch?>(null) }
         BigButton(
-            text = tr("Print ${flow.quantity} label", "Imprimir ${flow.quantity} etiqueta") + if (flow.quantity == 1) "" else "s",
-            enabled = connected && fits && preview != null,
+            text = if (checking) tr("Checking labels…", "Revisando etiquetas…")
+            else tr("Print ${flow.quantity} label", "Imprimir ${flow.quantity} etiqueta") + if (flow.quantity == 1) "" else "s",
+            enabled = connected && fits && preview != null && !checking,
             height = 90,
-            onClick = onPrint,
+            onClick = {
+                // Before printing, ask the printer how long the loaded labels are.
+                scope.launch {
+                    checking = true
+                    val reading = app.printer.requestLabelLength()
+                    checking = false
+                    when (val r = LabelLengthCheck.check(reading, EXPECTED_LABEL_INCHES)) {
+                        is LabelLengthCheck.Result.Mismatch -> mismatch = r
+                        else -> onPrint()
+                    }
+                }
+            },
         )
+
+        mismatch?.let { m ->
+            val loaded = m.guessInches?.let { LabelLengthCheck.formatInches(it) }
+            AlertDialog(
+                onDismissRequest = { mismatch = null },
+                title = { Text(tr("Wrong labels loaded?", "¿Etiquetas equivocadas?"), fontSize = 26.sp) },
+                text = {
+                    Text(
+                        if (loaded != null) tr(
+                            "This is a 4×6 label (6\" long), but the printer measured the loaded labels as about $loaded\" long.\n\nLoad 4×6 labels, press FEED once on the printer, then try again.",
+                            "Esta es una etiqueta de 4×6 (6\" de largo), pero la impresora midió las etiquetas cargadas en unas $loaded\" de largo.\n\nCargue etiquetas de 4×6, presione FEED una vez en la impresora y vuelva a intentarlo.",
+                        ) else tr(
+                            "This is a 4×6 label (6\" long), but the printer's measurement of the loaded labels doesn't match (reading: ${m.reading}).\n\nLoad 4×6 labels, press FEED once on the printer, then try again.",
+                            "Esta es una etiqueta de 4×6 (6\" de largo), pero la medición de la impresora no coincide (lectura: ${m.reading}).\n\nCargue etiquetas de 4×6, presione FEED una vez en la impresora y vuelva a intentarlo.",
+                        ),
+                        fontSize = 20.sp,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { mismatch = null }) { Text(tr("OK, I'll check", "Entendido, voy a revisar"), fontSize = 18.sp) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { mismatch = null; onPrint() }) { Text(tr("Print anyway", "Imprimir de todos modos"), fontSize = 18.sp) }
+                },
+            )
+        }
     }
 }
+
+/** The label this flow prints is 4×6, fed 4" wide, so each label is 6" long. */
+private const val EXPECTED_LABEL_INCHES = 6f
 
 private enum class Phase { Preparing, Sending, Printing, Stopping, Done, SentNoStatus, Stopped, Failed }
 
