@@ -236,6 +236,29 @@ fun AdminScreen(app: QlpApplication, onEdit: (String?) -> Unit, onChoosePrinter:
             }
         }
 
+        item { Section(tr("Sideways labels (3×2)", "Etiquetas de lado (3×2)")) }
+        item {
+            var whenUnknown by remember { mutableStateOf(app.settings.sidewaysWhenUnknown) }
+            var flip by remember { mutableStateOf(app.settings.sidewaysFlip) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    tr(
+                        "The app checks the printer's label measurement to tell whether 3×2 labels are fed 3\" wide or 2\" wide (sideways), and turns the design to match.",
+                        "La aplicación usa la medición de la impresora para saber si las etiquetas de 3×2 entran de 3\" de ancho o de 2\" de ancho (de lado), y gira el diseño según corresponda.",
+                    ),
+                    fontSize = 14.sp, color = Color.Gray,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("If the printer can't tell, assume sideways (2\" wide)", "Si la impresora no lo indica, suponer de lado (2\" de ancho)"), fontSize = 18.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = whenUnknown, onCheckedChange = { whenUnknown = it; app.settings.sidewaysWhenUnknown = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Sideways labels print upside down – turn them the other way", "Las etiquetas de lado salen al revés: girarlas al otro lado"), fontSize = 18.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = flip, onCheckedChange = { flip = it; app.settings.sidewaysFlip = it })
+                }
+            }
+        }
+
         item { Section(tr("About this app", "Acerca de la aplicación")) }
         item {
             val version = remember {

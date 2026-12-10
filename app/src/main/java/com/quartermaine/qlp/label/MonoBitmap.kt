@@ -38,6 +38,19 @@ class MonoBitmap(val width: Int, val height: Int) {
         return false
     }
 
+    /**
+     * Turned a quarter turn. Used when a label is fed through the printer sideways
+     * (e.g. a 3×2 label fed 2" wide): the design is drawn upright, then rotated to match.
+     */
+    fun rotated90(clockwise: Boolean): MonoBitmap {
+        val out = MonoBitmap(height, width)
+        for (y in 0 until height) for (x in 0 until width) {
+            if (!isBlack(x, y)) continue
+            if (clockwise) out.setBlack(height - 1 - y, x) else out.setBlack(y, width - 1 - x)
+        }
+        return out
+    }
+
     /** Black-and-white ARGB copy for on-screen preview and for drawing onto a canvas. */
     fun toBitmap(): Bitmap {
         val pixels = IntArray(width * height)

@@ -12,5 +12,6 @@ class QlpApplication : Application() {
     val blends by lazy { BlendStore(this) }
     val templates by lazy { TemplateStore(this) }
     val renderer by lazy { LabelRenderer(assets) }
+    val misc by lazy { com.quartermaine.qlp.label.MiscLabels(assets, renderer) }
     val printer by lazy { PrinterManager(this, settings) }
 }

@@ -63,6 +63,11 @@ import androidx.compose.ui.unit.sp
 import com.quartermaine.qlp.QlpApplication
 import com.quartermaine.qlp.label.LabelLengthCheck
 import com.quartermaine.qlp.label.LabelRenderer
+import com.quartermaine.qlp.label.MonoBitmap
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.AlertDialog
 import com.quartermaine.qlp.printer.PrinterManager
 import com.quartermaine.qlp.printer.Sbpl
@@ -177,21 +182,69 @@ fun RoastDateScreen(app: QlpApplication, flow: FlowState, onOk: () -> Unit) {
     }
 }
 
+/** What the preview and printing screens need to know about the label being made. */
+private class LabelPlan(
+    /** e.g. "4×6", "3×2" — used in messages. */
+    val sizeName: String,
+    /** Why this label can't be printed right now, or null if it can. */
+    val problem: String?,
+    /** True when each copy carries its own number (1…N), so copies are sent one by one. */
+    val numbered: Boolean,
+    /**
+     * Label lengths (inches) the printer may measure for this label, and whether that length
+     * means the roll is fed sideways (so the design must be turned a quarter turn).
+     */
+    val feeds: List<Pair<Float, Boolean>>,
+    /** Draws one copy upright; [number] is its position in the batch (ignored if not numbered). */
+    val draw: (number: Int?) -> MonoBitmap?,
+)
+
+private const val MAX_NUMBERED = 300
+
+private fun planFor(app: QlpApplication, flow: FlowState): LabelPlan = when (flow.product) {
+    Product.COFFEE -> {
+        val t = app.templates.template.value
+        val blend = flow.blend
+        val roast = flow.roastDate
+        val fits = t != null && blend != null && app.renderer.fitName(blend.name, t.layout, t.image.width, blend.sizePt) != null
+        LabelPlan(
+            sizeName = "4×6",
+            problem = if (fits) null else tr(
+                "This name doesn't fit the current label background. Edit it in Admin.",
+                "Este nombre no cabe en el fondo de etiqueta actual. Edítelo en Administración.",
+            ),
+            numbered = false,
+            feeds = listOf(6f to false), // fed 4" wide, so each label is 6" long
+            draw = { _ ->
+                t?.let { app.renderer.render(it.image, it.layout, blend?.name, roast?.let { r -> app.renderer.sellByDate(r) }, blend?.sizePt) }
+            },
+        )
+    }
+    Product.TEA_MISC -> {
+        val m = flow.misc
+        LabelPlan(
+            sizeName = m?.sizeName ?: "",
+            problem = when {
+                m == null -> tr("No label selected.", "No se eligió ninguna etiqueta.")
+                flow.quantity > MAX_NUMBERED -> tr(
+                    "Numbered labels: up to $MAX_NUMBERED at a time.",
+                    "Etiquetas numeradas: hasta $MAX_NUMBERED a la vez.",
+                )
+                else -> null
+            },
+            numbered = true,
+            feeds = if (m == null) emptyList() else listOf(m.heightIn to false, m.widthIn to true),
+            draw = { n -> m?.render(n) },
+        )
+    }
+}
+
 @Composable
 fun PreviewScreen(app: QlpApplication, flow: FlowState, printerState: PrinterManager.State, onPrint: () -> Unit) {
     val template by app.templates.template.collectAsState()
-    val t = template
-    val blend = flow.blend
-    val roast = flow.roastDate
-    val fits = remember(t, blend) {
-        t != null && blend != null && app.renderer.fitName(blend.name, t.layout, t.image.width, blend.sizePt) != null
-    }
-    val preview by produceState<ImageBitmap?>(null, t, blend, roast) {
-        value = withContext(Dispatchers.Default) {
-            if (t == null) null
-            else app.renderer.render(t.image, t.layout, blend?.name, roast?.let { app.renderer.sellByDate(it) }, blend?.sizePt)
-                .toBitmap().asImageBitmap()
-        }
+    val plan = remember(template, flow.product, flow.blend, flow.roastDate, flow.misc, flow.quantity, I18n.lang) { planFor(app, flow) }
+    val preview by produceState<ImageBitmap?>(null, template, flow.product, flow.blend, flow.roastDate, flow.misc) {
+        value = withContext(Dispatchers.Default) { plan.draw(1)?.toBitmap()?.asImageBitmap() }
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -201,14 +254,13 @@ fun PreviewScreen(app: QlpApplication, flow: FlowState, printerState: PrinterMan
                 Image(
                     bitmap = img,
                     contentDescription = tr("Label preview", "Vista previa de la etiqueta"),
-                    modifier = Modifier.fillMaxHeight().aspectRatio(img.width.toFloat() / img.height)
-                        .border(1.dp, Color.Gray),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(4.dp),
                 )
             } else CircularProgressIndicator()
         }
-        if (!fits) {
-            Text(tr("This name doesn't fit the current label background. Edit it in Admin.", "Este nombre no cabe en el fondo de etiqueta actual. Edítelo en Administración."),
-                color = MaterialTheme.colorScheme.error, fontSize = 18.sp)
+        plan.problem?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, fontSize = 18.sp)
         }
         QuantityRow(flow.quantity) { flow.quantity = it }
         val connected = printerState.link == PrinterManager.Link.CONNECTED
@@ -219,10 +271,11 @@ fun PreviewScreen(app: QlpApplication, flow: FlowState, printerState: PrinterMan
         val scope = rememberCoroutineScope()
         var checking by remember { mutableStateOf(false) }
         var mismatch by remember { mutableStateOf<LabelLengthCheck.Result.Mismatch?>(null) }
+        val fallbackSideways = plan.feeds.size > 1 && app.settings.sidewaysWhenUnknown
         BigButton(
             text = if (checking) tr("Checking labels…", "Revisando etiquetas…")
             else tr("Print ${flow.quantity} label", "Imprimir ${flow.quantity} etiqueta") + if (flow.quantity == 1) "" else "s",
-            enabled = connected && fits && preview != null && !checking,
+            enabled = connected && plan.problem == null && preview != null && !checking,
             height = 90,
             onClick = {
                 // Before printing, ask the printer how long the loaded labels are.
@@ -230,9 +283,12 @@ fun PreviewScreen(app: QlpApplication, flow: FlowState, printerState: PrinterMan
                     checking = true
                     val reading = app.printer.requestLabelLength()
                     checking = false
-                    when (val r = LabelLengthCheck.check(reading, EXPECTED_LABEL_INCHES)) {
-                        is LabelLengthCheck.Result.Mismatch -> mismatch = r
-                        else -> onPrint()
+                    val match = plan.feeds.firstOrNull { LabelLengthCheck.check(reading, it.first) is LabelLengthCheck.Result.Matches }
+                    val primary = LabelLengthCheck.check(reading, plan.feeds.firstOrNull()?.first ?: 0f)
+                    when {
+                        match != null -> { flow.sideways = match.second; onPrint() }
+                        primary is LabelLengthCheck.Result.Mismatch -> mismatch = primary
+                        else -> { flow.sideways = fallbackSideways; onPrint() }
                     }
                 }
             },
@@ -240,17 +296,18 @@ fun PreviewScreen(app: QlpApplication, flow: FlowState, printerState: PrinterMan
 
         mismatch?.let { m ->
             val loaded = m.guessInches?.let { LabelLengthCheck.formatInches(it) }
+            val size = plan.sizeName
             AlertDialog(
                 onDismissRequest = { mismatch = null },
                 title = { Text(tr("Wrong labels loaded?", "¿Etiquetas equivocadas?"), fontSize = 26.sp) },
                 text = {
                     Text(
                         if (loaded != null) tr(
-                            "This is a 4×6 label (6\" long), but the printer measured the loaded labels as about $loaded\" long.\n\nLoad 4×6 labels, press FEED once on the printer, then try again.",
-                            "Esta es una etiqueta de 4×6 (6\" de largo), pero la impresora midió las etiquetas cargadas en unas $loaded\" de largo.\n\nCargue etiquetas de 4×6, presione FEED una vez en la impresora y vuelva a intentarlo.",
+                            "This is a $size label, but the printer measured the loaded labels as about $loaded\" long.\n\nLoad $size labels, press FEED once on the printer, then try again.",
+                            "Esta es una etiqueta de $size, pero la impresora midió las etiquetas cargadas en unas $loaded\" de largo.\n\nCargue etiquetas de $size, presione FEED una vez en la impresora y vuelva a intentarlo.",
                         ) else tr(
-                            "This is a 4×6 label (6\" long), but the printer's measurement of the loaded labels doesn't match (reading: ${m.reading}).\n\nLoad 4×6 labels, press FEED once on the printer, then try again.",
-                            "Esta es una etiqueta de 4×6 (6\" de largo), pero la medición de la impresora no coincide (lectura: ${m.reading}).\n\nCargue etiquetas de 4×6, presione FEED una vez en la impresora y vuelva a intentarlo.",
+                            "This is a $size label, but the printer's measurement of the loaded labels doesn't match (reading: ${m.reading}).\n\nLoad $size labels, press FEED once on the printer, then try again.",
+                            "Esta es una etiqueta de $size, pero la medición de la impresora no coincide (lectura: ${m.reading}).\n\nCargue etiquetas de $size, presione FEED una vez en la impresora y vuelva a intentarlo.",
                         ),
                         fontSize = 20.sp,
                     )
@@ -259,15 +316,59 @@ fun PreviewScreen(app: QlpApplication, flow: FlowState, printerState: PrinterMan
                     TextButton(onClick = { mismatch = null }) { Text(tr("OK, I'll check", "Entendido, voy a revisar"), fontSize = 18.sp) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { mismatch = null; onPrint() }) { Text(tr("Print anyway", "Imprimir de todos modos"), fontSize = 18.sp) }
+                    TextButton(onClick = { mismatch = null; flow.sideways = fallbackSideways; onPrint() }) {
+                        Text(tr("Print anyway", "Imprimir de todos modos"), fontSize = 18.sp)
+                    }
                 },
             )
         }
     }
 }
 
-/** The label this flow prints is 4×6, fed 4" wide, so each label is 6" long. */
-private const val EXPECTED_LABEL_INCHES = 6f
+/** Tea → Miscellaneous: each button is a picture of the label itself. */
+@Composable
+fun MiscPickScreen(app: QlpApplication, flow: FlowState, onPick: () -> Unit) {
+    val labels = app.misc.tea
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        ScreenTitle(tr("Which label?", "¿Qué etiqueta?"))
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(280.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            gridItems(labels, key = { it.id }) { m ->
+                val picture by produceState<ImageBitmap?>(null, m) {
+                    value = withContext(Dispatchers.Default) { m.render(1).toBitmap().asImageBitmap() }
+                }
+                Surface(
+                    onClick = {
+                        flow.product = Product.TEA_MISC
+                        flow.misc = m
+                        flow.quantity = 1
+                        onPick()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val pic = picture
+                        if (pic != null) {
+                            Image(
+                                bitmap = pic,
+                                contentDescription = tr(m.titleEn, m.titleEs),
+                                modifier = Modifier.fillMaxWidth().aspectRatio(pic.width.toFloat() / pic.height)
+                                    .border(1.dp, Color.Gray),
+                            )
+                        } else CircularProgressIndicator()
+                        Text(tr(m.titleEn, m.titleEs) + " · " + m.sizeName, fontSize = 18.sp, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
+        }
+    }
+}
 
 private enum class Phase { Preparing, Sending, Printing, Stopping, Done, SentNoStatus, Stopped, Failed }
 
@@ -291,15 +392,24 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
     }
 
     LaunchedEffect(Unit) {
-        val t = app.templates.template.value
-        val blend = flow.blend
-        val roast = flow.roastDate
-        if (t == null || blend == null || roast == null) {
-            phase = Phase.Failed; message = tr("Missing label information.", "Falta información de la etiqueta."); return@LaunchedEffect
-        }
+        val plan = planFor(app, flow)
+        val clockwise = !app.settings.sidewaysFlip
         val job = withContext(Dispatchers.Default) {
-            val img = app.renderer.render(t.image, t.layout, blend.name, app.renderer.sellByDate(roast), blend.sizePt)
-            Sbpl.labelJob(img, flow.quantity)
+            fun orient(img: MonoBitmap) = if (flow.sideways) img.rotated90(clockwise) else img
+            if (plan.numbered) {
+                // Every copy has its own number, so each is its own one-label job.
+                val out = java.io.ByteArrayOutputStream()
+                for (n in 1..flow.quantity) {
+                    val img = plan.draw(n) ?: return@withContext null
+                    out.write(Sbpl.labelJob(orient(img), 1))
+                }
+                out.toByteArray()
+            } else {
+                plan.draw(null)?.let { Sbpl.labelJob(orient(it), flow.quantity) }
+            }
+        }
+        if (job == null) {
+            phase = Phase.Failed; message = tr("Missing label information.", "Falta información de la etiqueta."); return@LaunchedEffect
         }
         if (phase != Phase.Preparing) { phase = Phase.Stopped; return@LaunchedEffect }
         phase = Phase.Sending
@@ -311,6 +421,11 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
                 phase = Phase.Printing
                 val start = SystemClock.elapsedRealtime()
                 var sawPrinting = false
+                var readyStreak = 0
+                var lastStatusTime = 0L
+                // With numbered labels there are several jobs in a row and the printer can look
+                // "ready" for a moment between them, so wait for it to stay ready.
+                val readyNeeded = if (plan.numbered && flow.quantity > 1) 3 else 1
                 while (phase == Phase.Printing) {
                     val s = printer.state.value
                     val age = SystemClock.elapsedRealtime() - start
@@ -323,7 +438,12 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
                         code != null && s.statusTime > start -> {
                             val remaining = s.remaining ?: 0
                             if (code in 'G'..'J' || remaining > 0) sawPrinting = true
-                            if (code in 'A'..'D' && remaining == 0 && (sawPrinting || age > 8000)) phase = Phase.Done
+                            if (s.statusTime != lastStatusTime) {
+                                lastStatusTime = s.statusTime
+                                val ready = code in 'A'..'D' && remaining == 0
+                                readyStreak = if (ready) readyStreak + 1 else 0
+                                if (ready && readyStreak >= readyNeeded && (sawPrinting || age > 8000)) phase = Phase.Done
+                            }
                         }
                     }
                     if (phase == Phase.Printing) delay(400)
@@ -354,7 +474,7 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
             Phase.Printing -> {
                 val remaining = pstate.remaining
                 Text(
-                    if (remaining != null && remaining > 0) tr("Labels left: $remaining", "Etiquetas restantes: $remaining") else tr("${flow.quantity} label(s) queued", "${flow.quantity} etiqueta(s) en cola"),
+                    if (remaining != null && remaining > 0 && flow.product != Product.TEA_MISC) tr("Labels left: $remaining", "Etiquetas restantes: $remaining") else tr("${flow.quantity} label(s) queued", "${flow.quantity} etiqueta(s) en cola"),
                     fontSize = 26.sp,
                 )
                 if (pstate.mode == PrinterManager.Mode.ERROR || pstate.mode == PrinterManager.Mode.OFFLINE) {

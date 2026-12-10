@@ -39,15 +39,24 @@ sealed interface Screen {
     data object Admin : Screen
     data class EditBlend(val id: String?) : Screen
     data object Printers : Screen
+    data object TeaSize : Screen
+    data object TeaMisc : Screen
 }
+
+/** Which kind of label is being made. */
+enum class Product { COFFEE, TEA_MISC }
 
 /** Choices made while working through the steps. */
 class FlowState {
     var blend by mutableStateOf<Blend?>(null)
     var roastDate by mutableStateOf<LocalDate?>(null)
     var quantity by mutableIntStateOf(1)
+    var product by mutableStateOf(Product.COFFEE)
+    var misc by mutableStateOf<com.quartermaine.qlp.label.MiscLabel?>(null)
+    /** Set just before printing: true if the roll is fed sideways and the design must be turned. */
+    var sideways by mutableStateOf(false)
 
-    fun reset() { blend = null; roastDate = null; quantity = 1 }
+    fun reset() { blend = null; roastDate = null; quantity = 1; product = Product.COFFEE; misc = null; sideways = false }
 }
 
 private fun titleFor(s: Screen): String = when (s) {
@@ -62,6 +71,8 @@ private fun titleFor(s: Screen): String = when (s) {
     Screen.Admin -> tr("Admin", "Administración")
     is Screen.EditBlend -> tr("Admin · Coffee name", "Administración · Nombre del café")
     Screen.Printers -> tr("Admin · Choose printer", "Administración · Elegir impresora")
+    Screen.TeaSize -> tr("Tea", "Té")
+    Screen.TeaMisc -> tr("Tea · Miscellaneous", "Té · Varios")
 }
 
 @Composable
@@ -107,8 +118,8 @@ fun QlpRoot(app: QlpApplication, onRequestPermission: () -> Unit) {
                 Screen.Home -> ChoiceScreen(
                     prompt = tr("What are you labeling?", "¿Qué va a etiquetar?"),
                     choices = listOf(
-                        Choice(tr("Coffee", "Café")) { push(Screen.Size) },
-                        Choice(tr("Tea", "Té"), enabled = false),
+                        Choice(tr("Coffee", "Café")) { flow.product = Product.COFFEE; push(Screen.Size) },
+                        Choice(tr("Tea", "Té")) { push(Screen.TeaSize) },
                         Choice(tr("Misc", "Varios"), enabled = false),
                     ),
                     onAdmin = { push(Screen.AdminLogin) },
@@ -128,6 +139,15 @@ fun QlpRoot(app: QlpApplication, onRequestPermission: () -> Unit) {
                         Choice(tr("Ground", "Molido"), enabled = false),
                     ),
                 )
+                Screen.TeaSize -> ChoiceScreen(
+                    prompt = tr("Which tea label?", "¿Qué etiqueta de té?"),
+                    choices = listOf(
+                        Choice("5 lb", enabled = false),
+                        Choice("1 lb", enabled = false),
+                        Choice(tr("Miscellaneous", "Varios")) { push(Screen.TeaMisc) },
+                    ),
+                )
+                Screen.TeaMisc -> MiscPickScreen(app, flow) { push(Screen.Preview) }
                 Screen.Blends -> BlendPickScreen(app, flow) { push(Screen.RoastDate) }
                 Screen.RoastDate -> RoastDateScreen(app, flow) { push(Screen.Preview) }
                 Screen.Preview -> PreviewScreen(app, flow, printerState) { push(Screen.Printing) }
