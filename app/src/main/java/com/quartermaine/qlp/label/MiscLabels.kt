@@ -28,8 +28,15 @@ abstract class MiscLabel(
     val widthDots: Int get() = (widthIn * LabelSpec.DPI).roundToInt()
     val heightDots: Int get() = (heightIn * LabelSpec.DPI).roundToInt()
 
-    /** Draws the label upright, with [number] as its position in the batch (null = no number). */
+    /**
+     * Draws the label upright. [number] is drawn in the corner for previews; for printing pass
+     * null and let the printer add the batch number itself (see [counterRightIn]).
+     */
     abstract fun render(number: Int?): MonoBitmap
+
+    /** Where the batch number goes, in inches on the upright design: its right edge and baseline. */
+    abstract val counterRightIn: Float
+    abstract val counterBaselineIn: Float
 
     /**
      * Ways this label can go through a 4"-wide printer: (label length along the roll in inches,
@@ -67,6 +74,9 @@ class IcedTeaReminder(
     widthIn = 6f,
     heightIn = 4f,
 ) {
+    override val counterRightIn = 6f - 0.19f
+    override val counterBaselineIn = 3.85f
+
     private val lines = listOf(
         "Please use two packs",
         "of tea leaves to brew a",
@@ -122,7 +132,7 @@ class IcedTeaReminder(
 
         // Position in the batch, small, bottom right.
         if (number != null) {
-            c.drawText(number.toString(), w - inch(0.19f), inch(3.85f), paint(regular, 8f, Paint.Align.RIGHT))
+            c.drawText(number.toString(), inch(counterRightIn), inch(counterBaselineIn), paint(regular, 8f, Paint.Align.RIGHT))
         }
 
         return MonoBitmap.from(bmp)

@@ -65,6 +65,7 @@ import com.quartermaine.qlp.QlpApplication
 import com.quartermaine.qlp.label.LabelLengthCheck
 import com.quartermaine.qlp.label.LabelRenderer
 import com.quartermaine.qlp.label.MonoBitmap
+import com.quartermaine.qlp.label.LabelSpec
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -200,7 +201,6 @@ private class LabelPlan(
     val draw: (number: Int?) -> MonoBitmap?,
 )
 
-private const val MAX_NUMBERED = 300
 
 private fun planFor(app: QlpApplication, flow: FlowState): LabelPlan = when (flow.product) {
     Product.COFFEE -> {
@@ -227,10 +227,6 @@ private fun planFor(app: QlpApplication, flow: FlowState): LabelPlan = when (flo
             sizeName = m?.sizeName ?: "",
             problem = when {
                 m == null -> tr("No label selected.", "No se eligió ninguna etiqueta.")
-                flow.quantity > MAX_NUMBERED -> tr(
-                    "Numbered labels: up to $MAX_NUMBERED at a time.",
-                    "Etiquetas numeradas: hasta $MAX_NUMBERED a la vez.",
-                )
                 else -> null
             },
             numbered = true,
@@ -371,6 +367,29 @@ fun MiscPickScreen(app: QlpApplication, flow: FlowState, onPick: () -> Unit) {
     }
 }
 
+/**
+ * Works out where the printer should put the batch number on the label as it goes through the
+ * printer (which may be turned a quarter turn from the upright design).
+ */
+private fun counterFor(flow: FlowState, upright: MonoBitmap, clockwise: Boolean): Sbpl.Counter? {
+    val m = flow.misc ?: return null
+    if (flow.product != Product.TEA_MISC) return null
+    val digits = flow.quantity.toString().length
+    val textW = digits * Sbpl.COUNTER_CHAR_W
+    val textH = Sbpl.COUNTER_CHAR_H
+    val right = (m.counterRightIn * LabelSpec.DPI).toInt()
+    val baseline = (m.counterBaselineIn * LabelSpec.DPI).toInt()
+    val w = upright.width
+    val h = upright.height
+    return when {
+        !flow.sideways -> Sbpl.Counter(v = baseline - textH, h = right - textW, rotation = 0, digits = digits)
+        // Design turned clockwise: upright (x, y) lands at (h - 1 - y, x); text reads downwards.
+        clockwise -> Sbpl.Counter(v = right - textW, h = h - 1 - baseline, rotation = 3, digits = digits)
+        // Design turned anticlockwise: upright (x, y) lands at (y, w - 1 - x); text reads upwards.
+        else -> Sbpl.Counter(v = w - 1 - right, h = baseline - textH, rotation = 1, digits = digits)
+    }
+}
+
 private enum class Phase { Preparing, Sending, Printing, Stopping, Done, SentNoStatus, Stopped, Failed }
 
 @Composable
@@ -392,9 +411,6 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
         }
     }
 
-    // Numbered labels: how many copies the printer has finished, out of how many.
-    var numberedDone by remember { mutableIntStateOf(0) }
-    val numbered = remember { planFor(app, flow).numbered }
 
     LaunchedEffect(Unit) {
         val plan = planFor(app, flow)
@@ -404,69 +420,10 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
         val lostConnection = tr("Lost connection to the printer.", "Se perdió la conexión con la impresora.")
         val missing = tr("Missing label information.", "Falta información de la etiqueta.")
 
-        if (plan.numbered) {
-            // Each copy carries its own number, so each is its own one-label job with a job ID.
-            // Copies are sent only a couple ahead of the printer, so STOP takes effect quickly:
-            // after STOP nothing more is sent, and the cancel command clears what's queued.
-            val total = flow.quantity
-            val maxAhead = 2
-            var sent = 0
-            var firstSendTime = 0L
-            fun completed(): Int {
-                val s = printer.state.value
-                val id = s.jobId ?: return numberedDone
-                if (s.statusTime <= firstSendTime || sent == 0) return numberedDone
-                // Turn the printer's 2-digit job ID back into a copy number (IDs wrap at 100).
-                val current = sent - Math.floorMod(sent - id, 100)
-                if (current < 1) return numberedDone
-                val ready = s.statusCode in 'A'..'D' && (s.remaining ?: 0) == 0
-                return maxOf(numberedDone, if (ready) current else current - 1)
-            }
-            phase = Phase.Printing
-            while (sent < total && !stopping()) {
-                if (printer.state.value.statusCode != null) {
-                    while (sent - completed() >= maxAhead && !stopping()) {
-                        if (printer.state.value.link != PrinterManager.Link.CONNECTED) {
-                            phase = Phase.Failed; message = lostConnection; return@LaunchedEffect
-                        }
-                        numberedDone = completed()
-                        delay(200)
-                    }
-                }
-                if (stopping()) break
-                val n = sent + 1
-                val job = withContext(Dispatchers.Default) { plan.draw(n)?.let { Sbpl.labelJob(orient(it), 1, jobId = n) } }
-                if (job == null) { phase = Phase.Failed; message = missing; return@LaunchedEffect }
-                if (firstSendTime == 0L) firstSendTime = SystemClock.elapsedRealtime()
-                when (val r = printer.send(job)) {
-                    is PrinterManager.SendResult.Cancelled -> break
-                    is PrinterManager.SendResult.Failed -> { phase = Phase.Failed; message = r.message; return@LaunchedEffect }
-                    is PrinterManager.SendResult.Sent -> sent = n
-                }
-                numberedDone = completed()
-            }
-            if (stopping()) {
-                if (phase == Phase.Stopping) { delay(1200); phase = Phase.Stopped }
-                return@LaunchedEffect
-            }
-            // Everything is sent; wait for the last copies to come out.
-            val start = SystemClock.elapsedRealtime()
-            while (phase == Phase.Printing) {
-                val s = printer.state.value
-                numberedDone = completed()
-                when {
-                    s.link != PrinterManager.Link.CONNECTED -> { phase = Phase.Failed; message = lostConnection }
-                    numberedDone >= total -> phase = Phase.Done
-                    s.statusCode == null && SystemClock.elapsedRealtime() - start > 6000 -> phase = Phase.SentNoStatus
-                    SystemClock.elapsedRealtime() - start > 120_000 -> phase = Phase.SentNoStatus
-                }
-                if (phase == Phase.Printing) delay(300)
-            }
-            return@LaunchedEffect
+        // One job with a quantity. Numbered labels get a counter the printer increases itself.
+        val job = withContext(Dispatchers.Default) {
+            plan.draw(null)?.let { img -> Sbpl.labelJob(orient(img), flow.quantity, counter = counterFor(flow, img, clockwise)) }
         }
-
-        // Not numbered: one job with a quantity.
-        val job = withContext(Dispatchers.Default) { plan.draw(null)?.let { Sbpl.labelJob(orient(it), flow.quantity) } }
         if (job == null) { phase = Phase.Failed; message = missing; return@LaunchedEffect }
         if (phase != Phase.Preparing) { phase = Phase.Stopped; return@LaunchedEffect }
         phase = Phase.Sending
@@ -519,8 +476,7 @@ fun PrintingScreen(app: QlpApplication, flow: FlowState, onFinished: () -> Unit,
             Phase.Printing -> {
                 val remaining = pstate.remaining
                 Text(
-                    if (numbered) tr("Printed $numberedDone of ${flow.quantity}", "Impresas $numberedDone de ${flow.quantity}")
-                    else if (remaining != null && remaining > 0) tr("Labels left: $remaining", "Etiquetas restantes: $remaining") else tr("${flow.quantity} label(s) queued", "${flow.quantity} etiqueta(s) en cola"),
+                    if (remaining != null && remaining > 0) tr("Labels left: $remaining", "Etiquetas restantes: $remaining") else tr("${flow.quantity} label(s) queued", "${flow.quantity} etiqueta(s) en cola"),
                     fontSize = 26.sp,
                 )
                 if (pstate.mode == PrinterManager.Mode.ERROR || pstate.mode == PrinterManager.Mode.OFFLINE) {
