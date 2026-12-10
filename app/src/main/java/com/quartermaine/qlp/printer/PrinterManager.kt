@@ -49,6 +49,8 @@ class PrinterManager(private val context: Context, private val settings: AppSett
         val detail: String = "",
         val statusCode: Char? = null,
         val remaining: Int? = null,
+        /** Job ID (00-99) of the job the printer is on, from the status reply. */
+        val jobId: Int? = null,
         val statusTime: Long = 0L,
     )
 
@@ -149,7 +151,7 @@ class PrinterManager(private val context: Context, private val settings: AppSett
             }
             val wait = when {
                 socket == null -> 5000L
-                fastPolling -> 1000L
+                fastPolling -> 500L
                 else -> 3000L
             }
             withTimeoutOrNull(wait) { wake.receive() }
@@ -328,8 +330,9 @@ class PrinterManager(private val context: Context, private val settings: AppSett
             in 'a'..'z' -> Mode.ERROR to tr("Printer error (code $code) – check printer screen", "Error de impresora (código $code): revise la pantalla de la impresora")
             else -> Mode.UNKNOWN to tr("Unrecognized status ($code)", "Estado no reconocido ($code)")
         }
+        val jobId = String(f, 0, 2, Charsets.US_ASCII).toIntOrNull()
         return current.copy(
-            mode = mode, detail = detail, statusCode = code, remaining = remaining,
+            mode = mode, detail = detail, statusCode = code, remaining = remaining, jobId = jobId,
             statusTime = SystemClock.elapsedRealtime(),
         )
     }
@@ -384,6 +387,11 @@ class PrinterManager(private val context: Context, private val settings: AppSett
             try { output?.write(byteArrayOf(Sbpl.CAN)); output?.flush() } catch (_: IOException) {}
         }
         delay(600) // SBPL: wait more than 500 ms after CAN before sending anything else
+        // Also send SBPL's other cancel request (DC2+PH), in case CAN isn't honoured.
+        ioLock.withLock {
+            try { output?.write(byteArrayOf(0x12, 'P'.code.toByte(), 'H'.code.toByte())); output?.flush() } catch (_: IOException) {}
+        }
+        delay(600)
         wakeUp()
     }
 }

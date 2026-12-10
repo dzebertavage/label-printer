@@ -20,10 +20,12 @@ object Sbpl {
 
     private class Segment(val y: Int, val byteX: Int, val byteWidth: Int, val strips: Int, val data: ByteArray)
 
-    fun labelJob(img: MonoBitmap, quantity: Int): ByteArray {
+    fun labelJob(img: MonoBitmap, quantity: Int, jobId: Int? = null): ByteArray {
         val out = ByteArrayOutputStream()
         out.write(STX)
         cmd(out, "A")
+        // Job ID (00-99): the printer reports it in its status, so the app can tell which job is printing.
+        if (jobId != null) cmd(out, fmt("ID%02d", jobId.mod(100)))
         cmd(out, fmt("A1%04d%04d", img.height, img.width)) // label size: height, width (dots)
         for (s in segments(img)) {
             cmd(out, fmt("V%04d", s.y))
