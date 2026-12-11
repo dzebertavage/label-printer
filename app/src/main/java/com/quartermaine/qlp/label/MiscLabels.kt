@@ -56,7 +56,7 @@ abstract class MiscLabel(
 }
 
 /** Tea → Miscellaneous labels. */
-class MiscLabels(assets: AssetManager, renderer: LabelRenderer) {
+class MiscLabels(assets: AssetManager, private val renderer: LabelRenderer) {
     private val logo: Bitmap = assets.open("misc/quartermaine-logo-1.3in.png").use { BitmapFactory.decodeStream(it) }
 
     val tea: List<MiscLabel> = listOf(
