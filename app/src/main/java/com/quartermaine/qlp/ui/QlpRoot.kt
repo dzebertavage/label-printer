@@ -41,6 +41,8 @@ sealed interface Screen {
     data object Printers : Screen
     data object TeaSize : Screen
     data object TeaMisc : Screen
+    data object Kits : Screen
+    data class KitWeight(val oz: String) : Screen
 }
 
 /** Which kind of label is being made. */
@@ -73,6 +75,8 @@ private fun titleFor(s: Screen): String = when (s) {
     Screen.Printers -> tr("Admin · Choose printer", "Administración · Elegir impresora")
     Screen.TeaSize -> tr("Tea", "Té")
     Screen.TeaMisc -> tr("Tea · Miscellaneous", "Té · Varios")
+    Screen.Kits -> tr("Coffee · Kits", "Café · Kits")
+    is Screen.KitWeight -> tr("Coffee · Kits · ${s.oz} oz", "Café · Kits · ${s.oz} oz")
 }
 
 @Composable
@@ -125,11 +129,12 @@ fun QlpRoot(app: QlpApplication, onRequestPermission: () -> Unit) {
                     onAdmin = { push(Screen.AdminLogin) },
                 )
                 Screen.Size -> ChoiceScreen(
-                    prompt = tr("Which bag size?", "¿Qué tamaño de bolsa?"),
+                    prompt = tr("Which coffee label?", "¿Qué etiqueta de café?"),
                     choices = listOf(
                         Choice("5 lb") { push(Screen.Grind) },
                         Choice("1 lb", enabled = false),
                         Choice("12 oz", enabled = false),
+                        Choice(tr("Kits", "Kits")) { push(Screen.Kits) },
                     ),
                 )
                 Screen.Grind -> ChoiceScreen(
@@ -147,7 +152,18 @@ fun QlpRoot(app: QlpApplication, onRequestPermission: () -> Unit) {
                         Choice(tr("Miscellaneous", "Varios")) { push(Screen.TeaMisc) },
                     ),
                 )
-                Screen.TeaMisc -> MiscPickScreen(app, flow) { push(Screen.Preview) }
+                Screen.TeaMisc -> MiscPickScreen(app.misc.tea, flow, tr("Which label?", "¿Qué etiqueta?")) { push(Screen.Preview) }
+                Screen.Kits -> KitsScreen(
+                    app, flow,
+                    on25 = { push(Screen.KitWeight("2.5")) },
+                    on30 = { push(Screen.KitWeight("3.0")) },
+                    onPick = { push(Screen.Preview) },
+                )
+                is Screen.KitWeight -> MiscPickScreen(
+                    if (s.oz == "2.5") app.misc.kits25 else app.misc.kits30,
+                    flow,
+                    tr("Which coffee?", "¿Qué café?"),
+                ) { push(Screen.Preview) }
                 Screen.Blends -> BlendPickScreen(app, flow) { push(Screen.RoastDate) }
                 Screen.RoastDate -> RoastDateScreen(app, flow) { push(Screen.Preview) }
                 Screen.Preview -> PreviewScreen(app, flow, printerState) { push(Screen.Printing) }

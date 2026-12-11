@@ -65,6 +65,7 @@ import com.quartermaine.qlp.QlpApplication
 import com.quartermaine.qlp.label.LabelLengthCheck
 import com.quartermaine.qlp.label.LabelRenderer
 import com.quartermaine.qlp.label.MonoBitmap
+import com.quartermaine.qlp.label.MiscLabel
 import com.quartermaine.qlp.label.LabelSpec
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -229,9 +230,9 @@ private fun planFor(app: QlpApplication, flow: FlowState): LabelPlan = when (flo
                 m == null -> tr("No label selected.", "No se eligió ninguna etiqueta.")
                 else -> null
             },
-            numbered = true,
+            numbered = m?.numbered == true,
             feeds = m?.feeds ?: emptyList(),
-            draw = { n -> m?.render(n) },
+            draw = { n -> m?.let { it.render(if (it.numbered) n else null) } },
         )
     }
 }
@@ -322,45 +323,61 @@ fun PreviewScreen(app: QlpApplication, flow: FlowState, printerState: PrinterMan
     }
 }
 
-/** Tea → Miscellaneous: each button is a picture of the label itself. */
+/** A screen of label pictures to choose from (Tea → Miscellaneous, Coffee → Kits → 2.5 oz …). */
 @Composable
-fun MiscPickScreen(app: QlpApplication, flow: FlowState, onPick: () -> Unit) {
-    val labels = app.misc.tea
+fun MiscPickScreen(labels: List<MiscLabel>, flow: FlowState, prompt: String, onPick: () -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        ScreenTitle(tr("Which label?", "¿Qué etiqueta?"))
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(280.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.weight(1f),
-        ) {
-            gridItems(labels, key = { it.id }) { m ->
-                val picture by produceState<ImageBitmap?>(null, m) {
-                    value = withContext(Dispatchers.Default) { m.render(1).toBitmap().asImageBitmap() }
-                }
-                Surface(
-                    onClick = {
-                        flow.product = Product.TEA_MISC
-                        flow.misc = m
-                        flow.quantity = 1
-                        onPick()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        val pic = picture
-                        if (pic != null) {
-                            Image(
-                                bitmap = pic,
-                                contentDescription = tr(m.titleEn, m.titleEs),
-                                modifier = Modifier.fillMaxWidth().aspectRatio(pic.width.toFloat() / pic.height)
-                                    .border(1.dp, Color.Gray),
-                            )
-                        } else CircularProgressIndicator()
-                        Text(tr(m.titleEn, m.titleEs) + " · " + m.sizeName, fontSize = 18.sp, modifier = Modifier.padding(top = 8.dp))
-                    }
+        ScreenTitle(prompt)
+        LabelPictureGrid(labels, flow, Modifier.weight(1f), onPick)
+    }
+}
+
+/** Coffee → Kits: weight buttons, plus pictures of the box-count labels. */
+@Composable
+fun KitsScreen(app: QlpApplication, flow: FlowState, on25: () -> Unit, on30: () -> Unit, onPick: () -> Unit) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        ScreenTitle(tr("Which kit label?", "¿Qué etiqueta de kit?"))
+        BigButton("2.5 oz", height = 100, onClick = on25)
+        BigButton("3.0 oz", height = 100, onClick = on30)
+        Text(tr("Box count", "Cantidad por caja"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        LabelPictureGrid(app.misc.kitCounts, flow, Modifier.weight(1f), onPick)
+    }
+}
+
+@Composable
+private fun LabelPictureGrid(labels: List<MiscLabel>, flow: FlowState, modifier: Modifier, onPick: () -> Unit) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(220.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = modifier,
+    ) {
+        gridItems(labels, key = { it.id }) { m ->
+            val picture by produceState<ImageBitmap?>(null, m) {
+                value = withContext(Dispatchers.Default) { m.render(if (m.numbered) 1 else null).toBitmap().asImageBitmap() }
+            }
+            Surface(
+                onClick = {
+                    flow.product = Product.TEA_MISC
+                    flow.misc = m
+                    flow.quantity = 1
+                    onPick()
+                },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val pic = picture
+                    if (pic != null) {
+                        Image(
+                            bitmap = pic,
+                            contentDescription = tr(m.titleEn, m.titleEs),
+                            modifier = Modifier.fillMaxWidth().aspectRatio(pic.width.toFloat() / pic.height)
+                                .border(1.dp, Color.Gray),
+                        )
+                    } else CircularProgressIndicator()
+                    Text(tr(m.titleEn, m.titleEs) + " · " + m.sizeName, fontSize = 18.sp, modifier = Modifier.padding(top = 8.dp))
                 }
             }
         }
@@ -374,11 +391,13 @@ fun MiscPickScreen(app: QlpApplication, flow: FlowState, onPick: () -> Unit) {
 private fun counterFor(flow: FlowState, upright: MonoBitmap, clockwise: Boolean): Sbpl.Counter? {
     val m = flow.misc ?: return null
     if (flow.product != Product.TEA_MISC) return null
+    val rightIn = m.counterRightIn ?: return null
+    val baselineIn = m.counterBaselineIn ?: return null
     val digits = flow.quantity.toString().length
     val textW = digits * Sbpl.COUNTER_CHAR_W
     val textH = Sbpl.COUNTER_CHAR_H
-    val right = (m.counterRightIn * LabelSpec.DPI).toInt()
-    val baseline = (m.counterBaselineIn * LabelSpec.DPI).toInt()
+    val right = (rightIn * LabelSpec.DPI).toInt()
+    val baseline = (baselineIn * LabelSpec.DPI).toInt()
     val w = upright.width
     val h = upright.height
     return when {
