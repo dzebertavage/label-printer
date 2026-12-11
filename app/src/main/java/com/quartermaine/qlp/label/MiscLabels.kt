@@ -132,7 +132,7 @@ class IcedTeaReminder(
 
         // Position in the batch, small, bottom right.
         if (number != null) {
-            c.drawText(number.toString(), inch(counterRightIn), inch(counterBaselineIn), paint(regular, 8f, Paint.Align.RIGHT))
+            c.drawText(number.toString(), inch(counterRightIn), inch(counterBaselineIn), paint(regular, 11f, Paint.Align.RIGHT))
         }
 
         return MonoBitmap.from(bmp)

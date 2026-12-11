@@ -22,14 +22,14 @@ object Sbpl {
 
     /**
      * A number the printer prints itself and increases by one on each copy (SBPL sequential
-     * number), in its built-in XS font. [v]/[h] are the top-left of the text in printer dots;
+     * number), in its built-in XM font (about 11 pt). [v]/[h] are the top-left of the text in printer dots;
      * [rotation] is the SBPL rotation code (0 = normal, 1 = 90°, 2 = 180°, 3 = 270°).
      */
     class Counter(val v: Int, val h: Int, val rotation: Int, val digits: Int)
 
-    /** Size of one XS character cell plus spacing, in dots. */
-    const val COUNTER_CHAR_W = 19
-    const val COUNTER_CHAR_H = 17
+    /** Size of one XM character cell (24 × 24 dots) plus spacing, in dots. */
+    const val COUNTER_CHAR_W = 26
+    const val COUNTER_CHAR_H = 24
 
     fun labelJob(img: MonoBitmap, quantity: Int, jobId: Int? = null, counter: Counter? = null): ByteArray {
         val out = ByteArrayOutputStream()
@@ -49,7 +49,7 @@ object Sbpl {
             cmd(out, fmt("H%04d", counter.h.coerceAtLeast(0)))
             cmd(out, "%" + counter.rotation)
             cmd(out, "F0001+0001") // 1 copy per value, counting up by 1
-            cmd(out, "XS" + "1".padStart(counter.digits, '0'))
+            cmd(out, "XM" + "1".padStart(counter.digits, '0'))
         }
         cmd(out, "Q" + quantity.coerceIn(1, 9999))
         cmd(out, "Z")
