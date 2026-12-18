@@ -92,6 +92,7 @@ class PrinterManager(private val context: Context, private val settings: AppSett
     companion object {
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
         private const val CHUNK = 1024
+        private const val CONNECT_TIMEOUT_MS = 10_000L
     }
 
     fun start() {
@@ -177,7 +178,7 @@ class PrinterManager(private val context: Context, private val settings: AppSett
 
         val sock = openSocket(device)
         if (sock == null) {
-            _state.value = State(link = Link.DISCONNECTED, deviceName = device.name, detail = tr("Can't reach printer", "No se encuentra la impresora"))
+            _state.value = State(link = Link.DISCONNECTED, deviceName = device.name, detail = tr("Can't reach printer – is another app or device connected to it?", "No se encuentra la impresora: ¿hay otra aplicación o dispositivo conectado?"))
             return
         }
         ioLock.withLock {
@@ -204,11 +205,20 @@ class PrinterManager(private val context: Context, private val settings: AppSett
         )
         for (make in attempts) {
             var s: BluetoothSocket? = null
+            // connect() can hang if the printer is busy with another device; give up after
+            // CONNECT_TIMEOUT_MS by closing the socket, which makes connect() throw.
+            val watchdog = java.util.Timer(true)
             try {
                 s = make()
-                s.connect()
-                return s
+                val sock = s
+                watchdog.schedule(object : java.util.TimerTask() {
+                    override fun run() { try { sock.close() } catch (_: IOException) {} }
+                }, CONNECT_TIMEOUT_MS)
+                sock.connect()
+                watchdog.cancel()
+                return sock
             } catch (e: Exception) {
+                watchdog.cancel()
                 try { s?.close() } catch (_: IOException) {}
             }
         }
